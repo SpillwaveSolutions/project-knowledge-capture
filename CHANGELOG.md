@@ -2,6 +2,53 @@
 
 ## Unreleased
 
+## 0.10.2 — 2026-12-05
+
+Typed links written as a nested `rel:` map are no longer dropped. Found by the
+second-brain retrieval lab (planning-board #344).
+
+### Fixed
+
+- **Nested `rel:` maps are read as typed edges.** Some brains write typed links
+  as a map instead of the `links:` list:
+
+  ```yaml
+  rel:
+    decides:
+      - /decisions/use-queue.md
+    follows_up: /meetings/kickoff.md
+  ```
+
+  The parser kept the map, but every edge reader only looked at `links:`, so
+  these edges never reached `pkc_pack`, the index, `pkc_doctor`,
+  `pkc_validate` (bug-link rules) or release notes. A new
+  `frontmatter_links()` in `pkc_common` merges both forms (`links:` first) and
+  all of those readers now use it. Targets must still be bundle-absolute.
+
+### How we found and checked it (methodology)
+
+- **Where it showed up.** The retrieval lab loaded a real private client PKC
+  brain (3,607 items; not named, and none of its content is in this repo or
+  its tests) and found 597 typed edges written in the `rel:` map form that
+  every reader skipped.
+- **Proof.** A synthetic fixture (a meeting with two `decides` targets, one
+  `follows_up` and one `links:` entry) reproduces the drop. The new tests in
+  `tests/test_pkc.py` (`TestNestedRelMap`) fail on 0.10.1 and pass on 0.10.2:
+  edge extraction returns all four edges and a one-hop pack reaches all four
+  targets.
+- **Effect on answers.** The lab scores retrieval with 36 frozen questions
+  about that brain (22 tuning, 14 held out, frozen before any run). Haiku
+  answers from what retrieval returns; a separate Sonnet judge grades each
+  answer against a gold answer without seeing the setup (correct 1, partial
+  0.5). With the fix and no link-following, no verdict changed: this release
+  restores data, it does not change ranking.
+- **What we did not ship.** Following those edges one hop at query time
+  (`graph_hops 1`) fixed one miss but cost 1.9x the tokens and lowered
+  recall@5 from 0.69 to 0.53, so packs keep their existing behaviour and no
+  default changed.
+- **Cost.** Answers and judging ran through Claude Code subagents on a
+  subscription; no paid API runs.
+
 ## 0.10.1 — 2026-10-21
 
 Every registry concept now has a JSON Schema. New fields are optional, so documents written by 0.10.0 still validate.

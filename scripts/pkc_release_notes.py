@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pkc_common import iter_concepts, parse_frontmatter, resolve_knowledge_root, utc_now  # noqa: E402
+from pkc_common import frontmatter_links, iter_concepts, parse_frontmatter, resolve_knowledge_root, utc_now  # noqa: E402
 
 MD_LINK = re.compile(r"\[([^\]]+)\]\((/[^)]+)\)")
 
@@ -29,9 +29,8 @@ def load_nodes(bundle: Path) -> dict[str, dict[str, Any]]:
         rel = "/" + path.relative_to(bundle).as_posix()
         fm, body = parse_frontmatter(path.read_text(encoding="utf-8"))
         edges: list[tuple[str, str]] = []
-        for link in fm.get("links") or []:
-            if isinstance(link, dict) and link.get("target"):
-                edges.append((link.get("rel") or "related_to", link["target"]))
+        for link in frontmatter_links(fm):
+            edges.append((link["rel"], link["target"]))
         for m in MD_LINK.finditer(body):
             edges.append(("links_to", m.group(2).split("#", 1)[0]))
         nodes[rel] = {

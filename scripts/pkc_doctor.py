@@ -14,6 +14,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pkc_common import (  # noqa: E402
     CATALOGS,
+    frontmatter_links,
     iter_concepts,
     parse_frontmatter,
     parse_iso_date,
@@ -51,11 +52,8 @@ def load_graph(bundle: Path) -> tuple[dict[str, dict[str, Any]], list[tuple[str,
             "fm": fm,
             "body": body,
         }
-        links = fm.get("links") or []
-        if isinstance(links, list):
-            for link in links:
-                if isinstance(link, dict) and link.get("target"):
-                    edges.append((rel, link.get("rel") or "related_to", link["target"]))
+        for link in frontmatter_links(fm):
+            edges.append((rel, link["rel"], link["target"]))
         for m in MD_LINK.finditer(body):
             tgt = m.group(2).split("#", 1)[0]
             edges.append((rel, "links_to", tgt))

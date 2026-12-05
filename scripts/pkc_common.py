@@ -379,6 +379,42 @@ def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
 MD_LINK = re.compile(r"\[([^\]]+)\]\((/[^)]+)\)")
 
 
+def frontmatter_links(fm: dict[str, Any]) -> list[dict[str, str]]:
+    """Typed links from frontmatter, as [{"target", "rel"}].
+
+    Reads the canonical ``links:`` list (``- target: /x.md`` / ``rel: decides``)
+    and the nested ``rel:`` map some brains use instead::
+
+        rel:
+          decides:
+            - /decisions/a.md
+          follows_up: /meetings/m0.md
+
+    The map form used to be dropped silently, so those edges never reached the
+    index, packs or graph walks (the retrieval lab found 597 such edges in one
+    real brain). Both forms are merged; ``links:`` entries come first.
+    """
+    out: list[dict[str, str]] = []
+    links = fm.get("links") or []
+    if isinstance(links, list):
+        for link in links:
+            if isinstance(link, dict) and link.get("target"):
+                out.append({"target": str(link["target"]), "rel": str(link.get("rel") or "related_to")})
+    rel_map = fm.get("rel")
+    if isinstance(rel_map, dict):
+        for name, targets in rel_map.items():
+            if isinstance(targets, (str, int, float)):
+                targets = [targets]
+            if not isinstance(targets, list):
+                continue
+            for tgt in targets:
+                if isinstance(tgt, dict):
+                    tgt = tgt.get("target")
+                if isinstance(tgt, str) and tgt.strip():
+                    out.append({"target": tgt.strip(), "rel": str(name)})
+    return out
+
+
 def extract_concept_edges(fm: dict[str, Any], body: str) -> list[tuple[str, str, str]]:
     """Typed frontmatter links plus absolute Markdown body links.
 
@@ -388,20 +424,16 @@ def extract_concept_edges(fm: dict[str, Any], body: str) -> list[tuple[str, str,
     edges: list[tuple[str, str, str]] = []
     seen: set[tuple[str, str]] = set()
 
-    links = fm.get("links") or []
-    if isinstance(links, list):
-        for link in links:
-            if not isinstance(link, dict):
-                continue
-            tgt = link.get("target") or ""
-            rel = link.get("rel") or "related_to"
-            if not tgt.startswith("/"):
-                continue
-            key = (rel, tgt)
-            if key in seen:
-                continue
-            seen.add(key)
-            edges.append((str(rel), str(tgt), Path(tgt).stem))
+    for link in frontmatter_links(fm):
+        tgt = link["target"]
+        rel = link["rel"]
+        if not tgt.startswith("/"):
+            continue
+        key = (rel, tgt)
+        if key in seen:
+            continue
+        seen.add(key)
+        edges.append((rel, tgt, Path(tgt).stem))
 
     for m in MD_LINK.finditer(body or ""):
         label, tgt = m.group(1), m.group(2).split("#", 1)[0]
