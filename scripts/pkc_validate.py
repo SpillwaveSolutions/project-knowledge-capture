@@ -26,6 +26,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pkc_common import (  # noqa: E402
     CATALOGS,
+    frontmatter_links,
     MD_LINK,
     parse_frontmatter,
     resolve_knowledge_root,
@@ -114,11 +115,7 @@ def _validate_concept(
         warnings.append(f"{rel}: unusual truth_state `{ts}`")
 
     if fm.get("type") == "TicketLink" and fm.get("kind") == "bug":
-        rels = set()
-        if isinstance(fm.get("links"), list):
-            for link in fm["links"]:
-                if isinstance(link, dict) and link.get("rel"):
-                    rels.add(str(link["rel"]))
+        rels = {link["rel"] for link in frontmatter_links(fm)}
         if not (rels & BUG_RECOMMENDED_RELS) and not fm.get("branch"):
             warnings.append(
                 f"{rel}: kind=bug should link to a Module/Package/Release/CodeChange/Branch "
@@ -126,11 +123,7 @@ def _validate_concept(
             )
 
     if fm.get("type") == "Bug":
-        rels = set()
-        if isinstance(fm.get("links"), list):
-            for link in fm["links"]:
-                if isinstance(link, dict) and link.get("rel"):
-                    rels.add(str(link["rel"]))
+        rels = {link["rel"] for link in frontmatter_links(fm)}
         if not (rels & BUG_RECOMMENDED_RELS) and not fm.get("branch"):
             warnings.append(
                 f"{rel}: Bug should link to a Module/Package/Release/CodeChange/Branch "

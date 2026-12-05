@@ -2136,5 +2136,65 @@ def main() -> int:
     return 0 if result.wasSuccessful() else 1
 
 
+class TestNestedRelMap(unittest.TestCase):
+    """A nested `rel:` map is a typed-link form some brains use. It used to be
+    parsed and then dropped, so its edges never reached packs, the index, doctor
+    or validate. Synthetic fixture only."""
+
+    MEETING = """---
+type: Meeting
+title: Planning sync
+rel:
+  decides:
+    - /decisions/use-queue.md
+    - /decisions/drop-cron.md
+  follows_up: /meetings/kickoff.md
+links:
+  - target: /features/checkout.md
+    rel: discusses
+---
+
+# Planning sync
+"""
+
+    def _bundle(self) -> Path:
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp, ignore_errors=True)
+        for rel, title in [
+            ("decisions/use-queue.md", "Use a queue"),
+            ("decisions/drop-cron.md", "Drop cron"),
+            ("meetings/kickoff.md", "Kickoff"),
+            ("features/checkout.md", "Checkout"),
+        ]:
+            p = tmp / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(f"---\ntype: Concept\ntitle: {title}\n---\n\n# {title}\n", encoding="utf-8")
+        (tmp / "meetings/planning.md").write_text(self.MEETING, encoding="utf-8")
+        return tmp
+
+    def test_edges_include_rel_map(self):
+        from pkc_common import extract_concept_edges, frontmatter_links
+
+        fm, body = parse_frontmatter(self.MEETING)
+        edges = {(r, t) for r, t, _ in extract_concept_edges(fm, body)}
+        self.assertEqual(
+            edges,
+            {
+                ("discusses", "/features/checkout.md"),
+                ("decides", "/decisions/use-queue.md"),
+                ("decides", "/decisions/drop-cron.md"),
+                ("follows_up", "/meetings/kickoff.md"),
+            },
+        )
+        self.assertEqual(frontmatter_links(fm)[0]["rel"], "discusses")  # links: first
+
+    def test_pack_walks_rel_map_edges(self):
+        bundle = self._bundle()
+        out = pack_bundle(bundle, bundle / "meetings/planning.md", hops=1, max_nodes=20, use_rg=False)
+        text = json.dumps(out)
+        for target in ("use-queue.md", "drop-cron.md", "kickoff.md", "checkout.md"):
+            self.assertIn(target, text)
+
+
 if __name__ == "__main__":
     sys.exit(main())
