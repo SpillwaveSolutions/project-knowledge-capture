@@ -303,17 +303,26 @@ def _is_quoted(value: str) -> bool:
     )
 
 
+_SIMPLE_ESCAPES = {'"': '"', "\\": "\\", "/": "/", "n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
+
+
 def _unescape(s: str) -> str:
-    """Reverse the escaping `_fmt_scalar` applies to a quoted scalar."""
+    """Reverse the escaping `_fmt_scalar` applies to a quoted scalar (JSON escapes)."""
     out: list[str] = []
     i = 0
     while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] in ('"', "\\"):
-            out.append(s[i + 1])
-            i += 2
-        else:
-            out.append(s[i])
-            i += 1
+        if s[i] == "\\" and i + 1 < len(s):
+            nxt = s[i + 1]
+            if nxt in _SIMPLE_ESCAPES:
+                out.append(_SIMPLE_ESCAPES[nxt])
+                i += 2
+                continue
+            if nxt == "u" and re.fullmatch(r"[0-9a-fA-F]{4}", s[i + 2:i + 6] or ""):
+                out.append(chr(int(s[i + 2:i + 6], 16)))
+                i += 6
+                continue
+        out.append(s[i])
+        i += 1
     return "".join(out)
 
 
@@ -469,7 +478,7 @@ def _dump_key(key: str, value: Any, indent: int) -> list[str]:
         if not value:
             return [f"{pad}{key}: []"]
         if all(isinstance(x, (str, int, float, bool)) or x is None for x in value):
-            if all(isinstance(x, str) and re.match(r"^[\w./:@+-]+$", x) for x in value):
+            if all(isinstance(x, str) and re.match(r"^[\w./:@+-]+$", x) and not _needs_quote(x) for x in value):
                 inner = ", ".join(str(x) for x in value)
                 return [f"{pad}{key}: [{inner}]"]
         out = [f"{pad}{key}:"]
@@ -489,6 +498,30 @@ def _dump_key(key: str, value: Any, indent: int) -> list[str]:
     return [f"{pad}{key}: {_fmt_scalar(value)}"]
 
 
+# YAML-safe quoting (planning-board#363). Same rule as second-brain-core
+# scripts/okf_v03.py; the cases in tests/test_yaml_safe.py come from there.
+_YAML_SPECIAL_ANYWHERE = set(":#{}[]&*!|>'\"%@`")
+_YAML_SPECIAL_START = set("-?,") | _YAML_SPECIAL_ANYWHERE
+_YAML_RESERVED = {"true", "false", "yes", "no", "on", "off", "null", "y", "n", "~", "none"}
+_YAML_NUMBER_LIKE = re.compile(
+    r"[-+]?(\d[\d_]*)?(\.\d*)?([eE][-+]?\d+)?|0x[0-9a-fA-F]+|0o[0-7]+|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)"
+)
+_YAML_DATE_LIKE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}")
+
+
+def _needs_quote(s: str) -> bool:
+    """True when a plain YAML scalar would not read back as the same string."""
+    if s == "" or s.strip() != s:
+        return True
+    if s[0] in _YAML_SPECIAL_START or any(c in _YAML_SPECIAL_ANYWHERE for c in s):
+        return True
+    if any(ord(c) < 32 for c in s):
+        return True
+    if s.lower() in _YAML_RESERVED:
+        return True
+    return bool(_YAML_NUMBER_LIKE.fullmatch(s) or _YAML_DATE_LIKE.fullmatch(s))
+
+
 def _fmt_scalar(value: Any) -> str:
     if value is None:
         return "null"
@@ -497,9 +530,9 @@ def _fmt_scalar(value: Any) -> str:
     if isinstance(value, (int, float)):
         return str(value)
     s = str(value)
-    if s == "" or any(c in s for c in ":#{}[]&*!|>'\"%@`") or s.strip() != s:
-        escaped = s.replace("\\", "\\\\").replace('"', '\\"')
-        return f'"{escaped}"'
+    if _needs_quote(s):
+        # A JSON string is a valid YAML double-quoted scalar.
+        return json.dumps(s, ensure_ascii=False)
     return s
 
 
