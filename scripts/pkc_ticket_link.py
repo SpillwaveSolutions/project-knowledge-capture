@@ -22,6 +22,8 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+from pkc_common import dump_frontmatter
+
 
 def slugify(title: str) -> str:
     s = title.lower().strip()
@@ -53,22 +55,20 @@ def render_ticket(
     ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     maps_block = "\n".join(f"- [{Path(p).stem}]({p if p.startswith('/') else '/' + p})" for p in maps_to) or "- TODO"
     gh_line = f"\n- GitHub: {github_url}" if github_url else ""
-    return f"""---
-type: TicketLink
-title: {title}
-description: {body.splitlines()[0] if body else title}
-tags: [ticket, worklog, sldc]
-timestamp: {ts}
-status: {status_map(status)}
-external_id: {external_id}
-external_system: {external_system}
-worklog_id: {item_id}
-verified: true
-links:
-  - target: /knowledge/okf-conventions.md
-    rel: documents
----
-
+    frontmatter = dump_frontmatter({
+        "type": "TicketLink",
+        "title": title,
+        "description": body.splitlines()[0] if body else title,
+        "tags": ["ticket", "worklog", "sldc"],
+        "timestamp": ts,
+        "status": status_map(status),
+        "external_id": external_id,
+        "external_system": external_system,
+        "worklog_id": item_id,
+        "verified": True,
+        "links": [{"target": "/knowledge/okf-conventions.md", "rel": "documents"}],
+    })
+    return f"""{frontmatter}
 # {title}
 
 ## External reference

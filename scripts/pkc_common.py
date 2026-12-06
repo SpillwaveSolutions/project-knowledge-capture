@@ -728,7 +728,7 @@ def ensure_bundle(bundle: Path, title: str = "Project Knowledge") -> None:
         catalogs_md = "\n".join(f"- [{c.title()}](/{c}/index.md)" for c in CATALOGS)
         content = f"""---
 okf_version: "0.2"
-title: {title}
+title: {_fmt_scalar(title)}
 description: Project knowledge capture bundle — institutional memory as an OKF graph.
 timestamp: {utc_now()}
 tags: [pkc, okf, knowledge]

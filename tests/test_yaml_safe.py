@@ -6,6 +6,7 @@ value must read back unchanged through PyYAML (what OKF consumers use) and
 through this pack's own parser.
 """
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,7 +15,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
 
-from pkc_common import dump_frontmatter, parse_frontmatter  # noqa: E402
+from pkc_common import dump_frontmatter, ensure_bundle, parse_frontmatter  # noqa: E402
 
 CASES = [
     "Grok Bot: Articles", "Laptop: Packer", "a # hash", "- leading dash", "? q", ": lead colon",
@@ -53,6 +54,26 @@ class YamlSafeTest(unittest.TestCase):
         meta, _ = parse_frontmatter("---\npath: 'C:\\new\\table'\nnote: 'it''s'\n---\n\nbody\n")
         self.assertEqual(meta["path"], "C:\\new\\table")
         self.assertEqual(meta["note"], "it's")
+
+    def test_bundle_index_round_trips_title(self):
+        title = "Test: # 🚀\x7f"
+        with tempfile.TemporaryDirectory() as tmp:
+            ensure_bundle(Path(tmp), title)
+            text = (Path(tmp) / "index.md").read_text(encoding="utf-8")
+            self.assertEqual(yaml.safe_load(text.split("---", 2)[1])["title"], title)
+            self.assertEqual(parse_frontmatter(text)[0]["title"], title)
+
+    def test_ticketlink_uses_the_pack_writer(self):
+        from pkc_ticket_link import render_ticket
+
+        title = "Decision: # 🚀\x7f"
+        text = render_ticket(title=title, body="Reason: details", item_id="001", status="todo",
+                             external_system="worklog", external_id="002", github_url=None, maps_to=[])
+        for meta in (yaml.safe_load(text.split("---", 2)[1]), parse_frontmatter(text)[0]):
+            self.assertEqual(meta["title"], title)
+            self.assertEqual(meta["description"], "Reason: details")
+            self.assertEqual(meta["worklog_id"], "001")
+            self.assertEqual(meta["external_id"], "002")
 
     def test_plain_words_stay_plain(self):
         text = dump_frontmatter({"title": "Plain words", "tags": ["a", "b-c"]})
