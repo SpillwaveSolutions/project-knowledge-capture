@@ -303,6 +303,12 @@ def _is_quoted(value: str) -> bool:
     )
 
 
+class FrontmatterError(ValueError):
+    """The file contains frontmatter that cannot be read safely."""
+
+
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+_FENCE = re.compile(r"^---[ \t]*\r?$", re.MULTILINE)
 _SIMPLE_ESCAPES = {'"': '"', "\\": "\\", "/": "/", "n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
 
 
@@ -317,13 +323,27 @@ def _unescape(s: str) -> str:
                 out.append(_SIMPLE_ESCAPES[nxt])
                 i += 2
                 continue
-            if nxt == "u" and re.fullmatch(r"[0-9a-fA-F]{4}", s[i + 2:i + 6] or ""):
-                out.append(chr(int(s[i + 2:i + 6], 16)))
-                i += 6
+            if nxt in ("u", "U"):
+                width = 4 if nxt == "u" else 8
+                digits = s[i + 2:i + 2 + width]
+                if len(digits) != width or not re.fullmatch(r"[0-9a-fA-F]+", digits):
+                    raise FrontmatterError(f"invalid Unicode escape: expected {width} hexadecimal digits")
+                codepoint = int(digits, 16)
+                if codepoint > 0x10ffff:
+                    raise FrontmatterError("invalid Unicode escape: code point exceeds U+10FFFF")
+                out.append(chr(codepoint))
+                i += 2 + width
                 continue
         out.append(s[i])
         i += 1
-    return "".join(out)
+    value = "".join(out)
+    if _SURROGATE.search(value):
+        # Legacy JSON writers used UTF-16 escape pairs inside YAML strings.
+        try:
+            return value.encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+        except UnicodeDecodeError as exc:
+            raise FrontmatterError("unpaired Unicode surrogate; replace the invalid escape with the intended character") from exc
+    return value
 
 
 def _scalar(value: str) -> Any:
@@ -379,13 +399,20 @@ def _split_csv(inner: str) -> list[str]:
     return parts
 
 
-def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
-    if not text.startswith("---"):
+def parse_frontmatter(text: str, *, source: Path | None = None) -> tuple[dict[str, Any], str]:
+    opening = _FENCE.match(text)
+    if opening is None:
         return {}, text
-    parts = text.split("---", 2)
-    if len(parts) < 3:
-        return {}, text
-    return _parse_simple_yaml(parts[1]), parts[2].lstrip("\n")
+    try:
+        closing = _FENCE.search(text, opening.end())
+        if closing is None:
+            raise FrontmatterError("missing closing --- line")
+        meta = _parse_simple_yaml(text[opening.end():closing.start()])
+    except FrontmatterError as exc:
+        if source is None:
+            raise
+        raise FrontmatterError(f"{source}: {exc}") from exc
+    return meta, text[closing.end():].lstrip("\r\n")
 
 
 MD_LINK = re.compile(r"\[([^\]]+)\]\((/[^)]+)\)")

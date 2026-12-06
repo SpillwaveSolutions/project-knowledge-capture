@@ -36,6 +36,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pkc_common import (  # noqa: E402
+    FrontmatterError,
     extract_concept_edges,
     iter_concepts,
     parse_frontmatter,
@@ -43,7 +44,7 @@ from pkc_common import (  # noqa: E402
     toolchain_report,
 )
 
-SCHEMA_VERSION = 2  # 2: hay excludes the filename stem (parity with scan/rg)
+SCHEMA_VERSION = 3  # Reparse frontmatter previously truncated at inline fences.
 INDEX_NAME = "index.sqlite"
 
 
@@ -236,7 +237,7 @@ def _upsert_node(
     sig: tuple[int, int] | None = None,
 ) -> None:
     text = path.read_text(encoding="utf-8")
-    fm, body = parse_frontmatter(text)
+    fm, body = parse_frontmatter(text, source=path)
     title = str(fm.get("title") or path.stem)
     description = str(fm.get("description") or "")
     status = str(fm.get("status") or "")
@@ -351,7 +352,7 @@ def refresh(bundle: Path, *, force: bool = False) -> RefreshStats | None:
         )
         con.commit()
         return stats
-    except sqlite3.DatabaseError as exc:
+    except (sqlite3.DatabaseError, FrontmatterError) as exc:
         stats.ok = False
         stats.error = str(exc)
         stats.ms = (time.perf_counter() - started) * 1000
