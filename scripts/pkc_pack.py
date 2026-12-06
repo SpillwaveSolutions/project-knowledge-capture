@@ -24,6 +24,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pkc_common import (  # noqa: E402
+    FrontmatterError,
+    dump_frontmatter,
     extract_concept_edges,
     find_rg,
     is_concept_rel,
@@ -87,7 +89,7 @@ def extract_edges(
         if cache is not None:
             cache[key] = edges
         return edges
-    fm, body = parse_frontmatter(text)
+    fm, body = parse_frontmatter(text, source=path)
     edges = extract_concept_edges(fm, body)
     if cache is not None:
         cache[key] = edges
@@ -274,7 +276,7 @@ def _pack_walk(
         if not path.is_file():
             continue
         visited[rel] = depth
-        fm, body = parse_frontmatter(path.read_text(encoding="utf-8"))
+        fm, body = parse_frontmatter(path.read_text(encoding="utf-8"), source=path)
         nodes[rel] = {
             "path": rel,
             "type": fm.get("type") or "Unknown",
@@ -405,16 +407,16 @@ def render_markdown(
     token_line = ""
     if tokens is not None and budget is not None:
         token_line = f"- Tokens: **{tokens}/{budget}**\n"
+    frontmatter = dump_frontmatter({
+        "type": "ContextPack",
+        "title": f"Context pack for {seed}",
+        "description": f"Progressive disclosure pack ({result['hops']} hops, {result['node_count']} nodes)",
+        "timestamp": utc_now(),
+        "generated": True,
+        "tags": ["pack", "pkc", "progressive-disclosure"],
+    })
     lines = [
-        "---",
-        "type: ContextPack",
-        f"title: Context pack for {seed}",
-        f"description: Progressive disclosure pack ({result['hops']} hops, {result['node_count']} nodes)",
-        f"timestamp: {utc_now()}",
-        "generated: true",
-        "tags: [pack, pkc, progressive-disclosure]",
-        "---",
-        "",
+        frontmatter,
         f"# Context pack: `{seed}`",
         "",
         f"- Hops: **{result['hops']}**",
@@ -678,9 +680,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: concept not found: {args.concept}", file=sys.stderr)
         return 1
 
-    result = pack(bundle, seed, hops=hops, max_nodes=max_nodes, use_rg=use_rg, use_index=use_index)
-
     try:
+        result = pack(bundle, seed, hops=hops, max_nodes=max_nodes, use_rg=use_rg, use_index=use_index)
         if args.mermaid:
             window, budget = resolve_pack_budget(args.max_tokens, args.window_tokens)
             diagram = render_mermaid(result)
@@ -703,6 +704,9 @@ def main(argv: list[str] | None = None) -> int:
                 max_tokens=args.max_tokens,
                 window_tokens=args.window_tokens,
             )
+    except FrontmatterError as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
     except PackBudgetError as exc:
         payload = {
             "error": "pack exceeds token budget",

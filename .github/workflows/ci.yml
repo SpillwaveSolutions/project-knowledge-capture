@@ -16,8 +16,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      # test_yaml_safe checks frontmatter against PyYAML, the parser OKF
+      # consumers use (planning-board#363).
+      - name: Install PyYAML
+        run: pip install pyyaml
+
       - name: Unit tests
         run: python3 tests/test_pkc.py
+      - run: python3 tests/test_yaml_safe.py
       - run: python3 tests/test_isolation.py
       - run: python3 tests/test_source_recall.py
 

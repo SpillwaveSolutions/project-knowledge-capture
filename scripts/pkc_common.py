@@ -303,18 +303,47 @@ def _is_quoted(value: str) -> bool:
     )
 
 
+class FrontmatterError(ValueError):
+    """The file contains frontmatter that cannot be read safely."""
+
+
+_SURROGATE = re.compile(r"[\ud800-\udfff]")
+_FENCE = re.compile(r"^---[ \t]*\r?$", re.MULTILINE)
+_SIMPLE_ESCAPES = {'"': '"', "\\": "\\", "/": "/", "n": "\n", "t": "\t", "r": "\r", "b": "\b", "f": "\f"}
+
+
 def _unescape(s: str) -> str:
-    """Reverse the escaping `_fmt_scalar` applies to a quoted scalar."""
+    """Reverse the escaping `_fmt_scalar` applies to a quoted scalar (JSON escapes)."""
     out: list[str] = []
     i = 0
     while i < len(s):
-        if s[i] == "\\" and i + 1 < len(s) and s[i + 1] in ('"', "\\"):
-            out.append(s[i + 1])
-            i += 2
-        else:
-            out.append(s[i])
-            i += 1
-    return "".join(out)
+        if s[i] == "\\" and i + 1 < len(s):
+            nxt = s[i + 1]
+            if nxt in _SIMPLE_ESCAPES:
+                out.append(_SIMPLE_ESCAPES[nxt])
+                i += 2
+                continue
+            if nxt in ("u", "U"):
+                width = 4 if nxt == "u" else 8
+                digits = s[i + 2:i + 2 + width]
+                if len(digits) != width or not re.fullmatch(r"[0-9a-fA-F]+", digits):
+                    raise FrontmatterError(f"invalid Unicode escape: expected {width} hexadecimal digits")
+                codepoint = int(digits, 16)
+                if codepoint > 0x10ffff:
+                    raise FrontmatterError("invalid Unicode escape: code point exceeds U+10FFFF")
+                out.append(chr(codepoint))
+                i += 2 + width
+                continue
+        out.append(s[i])
+        i += 1
+    value = "".join(out)
+    if _SURROGATE.search(value):
+        # Legacy JSON writers used UTF-16 escape pairs inside YAML strings.
+        try:
+            return value.encode("utf-16-le", "surrogatepass").decode("utf-16-le")
+        except UnicodeDecodeError as exc:
+            raise FrontmatterError("unpaired Unicode surrogate; replace the invalid escape with the intended character") from exc
+    return value
 
 
 def _scalar(value: str) -> Any:
@@ -324,6 +353,9 @@ def _scalar(value: str) -> Any:
             return []
         return [_scalar(p.strip()) for p in _split_csv(inner)]
     if _is_quoted(value):
+        if value[0] == "'":
+            # YAML single quotes are literal: only '' is special.
+            return value[1:-1].replace("''", "'")
         return _unescape(value[1:-1])
     if value.lower() in ("true", "yes"):
         return True
@@ -367,13 +399,20 @@ def _split_csv(inner: str) -> list[str]:
     return parts
 
 
-def parse_frontmatter(text: str) -> tuple[dict[str, Any], str]:
-    if not text.startswith("---"):
+def parse_frontmatter(text: str, *, source: Path | None = None) -> tuple[dict[str, Any], str]:
+    opening = _FENCE.match(text)
+    if opening is None:
         return {}, text
-    parts = text.split("---", 2)
-    if len(parts) < 3:
-        return {}, text
-    return _parse_simple_yaml(parts[1]), parts[2].lstrip("\n")
+    try:
+        closing = _FENCE.search(text, opening.end())
+        if closing is None:
+            raise FrontmatterError("missing closing --- line")
+        meta = _parse_simple_yaml(text[opening.end():closing.start()])
+    except FrontmatterError as exc:
+        if source is None:
+            raise
+        raise FrontmatterError(f"{source}: {exc}") from exc
+    return meta, text[closing.end():].lstrip("\r\n")
 
 
 MD_LINK = re.compile(r"\[([^\]]+)\]\((/[^)]+)\)")
@@ -469,7 +508,7 @@ def _dump_key(key: str, value: Any, indent: int) -> list[str]:
         if not value:
             return [f"{pad}{key}: []"]
         if all(isinstance(x, (str, int, float, bool)) or x is None for x in value):
-            if all(isinstance(x, str) and re.match(r"^[\w./:@+-]+$", x) for x in value):
+            if all(isinstance(x, str) and re.match(r"^[\w./:@+-]+$", x) and not _needs_quote(x) for x in value):
                 inner = ", ".join(str(x) for x in value)
                 return [f"{pad}{key}: [{inner}]"]
         out = [f"{pad}{key}:"]
@@ -489,6 +528,39 @@ def _dump_key(key: str, value: Any, indent: int) -> list[str]:
     return [f"{pad}{key}: {_fmt_scalar(value)}"]
 
 
+# YAML-safe quoting (planning-board#363). Same rule as second-brain-core
+# scripts/okf_v03.py; the cases in tests/test_yaml_safe.py come from there.
+_YAML_SPECIAL_ANYWHERE = set(":#{}[]&*!|>'\"%@`")
+_YAML_SPECIAL_START = set("-?,") | _YAML_SPECIAL_ANYWHERE
+_YAML_RESERVED = {"true", "false", "yes", "no", "on", "off", "null", "y", "n", "~", "none", "=", "<<"}
+# Anything that starts like a number (sign or dot, then a digit) may read back
+# as an int, float, date, or sexagesimal number under some YAML reader.
+_YAML_NUMBER_START = re.compile(r"[-+.]?\d")
+_YAML_SPECIAL_FLOAT = re.compile(r"[-+]?\.(inf|nan)", re.IGNORECASE)
+
+
+def _yaml_printable(c: str) -> bool:
+    return c.isprintable() and c not in "\u0085\u2028\u2029\ufeff"
+
+
+def _needs_quote(s: str) -> bool:
+    """True when a plain YAML scalar would not read back as the same string."""
+    if s == "" or s.strip() != s:
+        return True
+    if s[0] in _YAML_SPECIAL_START or any(c in _YAML_SPECIAL_ANYWHERE for c in s):
+        return True
+    if not all(_yaml_printable(c) for c in s):
+        return True
+    if s.lower() in _YAML_RESERVED:
+        return True
+    return bool(_YAML_NUMBER_START.match(s) or _YAML_SPECIAL_FLOAT.fullmatch(s))
+
+
+# JSON already escapes C0 controls. YAML also rejects or interprets these
+# literal code points inside JSON strings. Keep supplementary characters intact.
+_YAML_UNSAFE = re.compile(r"[\x7f-\x9f\u2028\u2029\ud800-\udfff\ufeff\ufffe\uffff]")
+
+
 def _fmt_scalar(value: Any) -> str:
     if value is None:
         return "null"
@@ -497,9 +569,9 @@ def _fmt_scalar(value: Any) -> str:
     if isinstance(value, (int, float)):
         return str(value)
     s = str(value)
-    if s == "" or any(c in s for c in ":#{}[]&*!|>'\"%@`") or s.strip() != s:
-        escaped = s.replace("\\", "\\\\").replace('"', '\\"')
-        return f'"{escaped}"'
+    if _needs_quote(s):
+        encoded = json.dumps(s, ensure_ascii=False)
+        return _YAML_UNSAFE.sub(lambda m: f"\\u{ord(m[0]):04x}", encoded)
     return s
 
 
@@ -683,7 +755,7 @@ def ensure_bundle(bundle: Path, title: str = "Project Knowledge") -> None:
         catalogs_md = "\n".join(f"- [{c.title()}](/{c}/index.md)" for c in CATALOGS)
         content = f"""---
 okf_version: "0.2"
-title: {title}
+title: {_fmt_scalar(title)}
 description: Project knowledge capture bundle — institutional memory as an OKF graph.
 timestamp: {utc_now()}
 tags: [pkc, okf, knowledge]

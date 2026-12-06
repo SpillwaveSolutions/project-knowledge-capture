@@ -26,6 +26,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pkc_common import (  # noqa: E402
     CATALOGS,
+    FrontmatterError,
     frontmatter_links,
     MD_LINK,
     parse_frontmatter,
@@ -159,7 +160,11 @@ def _bundle_header(
         errors.append("missing root index.md")
         return errors, warnings, None
 
-    idx_fm, _ = parse_frontmatter(index.read_text(encoding="utf-8"))
+    try:
+        idx_fm, _ = parse_frontmatter(index.read_text(encoding="utf-8"), source=index)
+    except FrontmatterError as exc:
+        errors.append(str(exc))
+        return errors, warnings, None
     if "okf_version" not in idx_fm and "okf_version" not in index.read_text(encoding="utf-8"):
         if "okf_version" not in index.read_text(encoding="utf-8"):
             errors.append("root index.md missing okf_version")
@@ -215,7 +220,11 @@ def validate_bundle(
         for path in iter_concepts(bundle):
             rel = path.relative_to(bundle).as_posix()
             text = path.read_text(encoding="utf-8")
-            fm, body = parse_frontmatter(text)
+            try:
+                fm, body = parse_frontmatter(text, source=path)
+            except FrontmatterError as exc:
+                errors.append(str(exc))
+                continue
             _validate_concept(
                 bundle,
                 rel,
