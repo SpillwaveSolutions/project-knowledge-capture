@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+## 0.11.0 — 2026-12-05
+
+Opt-in BM25 search with a keyword field built from the PKC schemas, and
+follow-up reads in `knowledge-retriever`. Default `pkc_search` ranking is
+unchanged. Measured by the second-brain retrieval lab (planning-board #344).
+
 ### Added
 
 - **`pkc_search.py --rank bm25`** (opt-in; the default `--rank terms` is
@@ -46,9 +52,30 @@
   0.86.
 - **Cost.** All answering and judging ran through Claude Code subagents on a
   subscription; no paid API runs.
+- **Follow-up reads, end to end.** Haiku ran the real retriever procedure
+  against the shipped `pkc_search --rank bm25` on the same private copy:
+  search, open the 3 best notes, answer; then the same with up to 2
+  follow-up rounds. Blind Sonnet judge, one run each:
+
+  | | tuning (22) | held out (14) | all 36 | notes opened (est. tokens) |
+  |---|---|---|---|---|
+  | single pass | 0.932 | 0.893 | 0.917 | ~4.5k |
+  | with follow-up rounds | 0.932 | **0.964** | **0.944** | ~4.3k |
+
+  The follow-up rounds fixed the held-out "when" question below and a
+  superseded-login question (the first notes described the old state); they
+  cost one partial and one miss on the tuning set, so tuning tied. Token
+  figures count only the notes opened, estimated at 4 characters per token.
 - **Known gap.** One held-out question (a "when" question) failed in all 3 runs
   with the field. Its source note was in neither context, with or without the
-  field, so it was left alone rather than tuned on.
+  field, so it was left alone rather than tuned on. With follow-up reads in
+  the real retriever it is answered.
+
+### Fixed
+
+- Search results no longer crash the text renderer when an unquoted
+  `description` contains `: ` (the mini-parser returns a one-key map there);
+  title and description are rejoined as text.
 
 ## 0.10.2 — 2026-12-05
 
