@@ -29,6 +29,8 @@ Stop after handing the card back.
 ## Tooling
 
 ```bash
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" "<query>" --repo . --rank bm25 --limit 8 --json
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" "<follow-up>" --repo . --rank bm25 --limit 4 --exclude /a.md,/b.md --json
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" "<query>" --repo . --limit 5
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" "<query>" --type DecisionRecord,Feature --json
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_pack.py" <seed> --repo . --tiny --summary --json
@@ -40,8 +42,9 @@ When **okf-plugin** is present, you may use its pack for the walk; still return 
 ## Workflow
 
 1. If the parent gave a seed path, skip search and pack that seed.
-2. Else run `python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" "<query>" --repo . --limit 5` (or `--json`). Prefer `--type` filters when the parent named types.
-3. Score fit yourself from title/type/snippet. Pick one primary seed (DecisionRecord/Feature preferred for project questions).
+2. Else search with `--rank bm25 --limit 8 --json` (BM25 plus the keyword field: names, dates, ids, meeting kinds, status). Use the question's own words, including names, dates and ids. Prefer `--type` filters when the parent named types.
+3. Read the 8 titles/descriptions/snippets, then open the 3 most relevant notes. Score fit yourself. Pick one primary seed (DecisionRecord/Feature preferred for project questions).
+3a. **Follow-up reads.** If what you read does not yet answer the question (a name, date, number, reason or current state is still missing, or a decision points to a later one), run up to **2 rounds** of at most **3 targeted searches** each, `--rank bm25 --limit 4 --exclude <paths already read>`, using the missing entity as the query (e.g. the person, the ticket id, "superseded", the meeting date). Open at most 2 new notes per round. Stop as soon as the question is covered.
 4. First pack with `--tiny` (1 hop / 8 nodes). Judge fit.
 5. If fit is low or the question needs depth, deepen: `--hops 2 --max-nodes 20`, or try one alternate seed from the top hits. Cap at 2 deepen steps.
 6. Use `--summary` (`--json` adds `summary_markdown`, `lead_nodes`, `edge_count` alongside the structured result). Never paste the mermaid or neighbor bodies.

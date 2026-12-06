@@ -85,6 +85,9 @@ echo "== query surfaces =="
 step "search" bash -c "
   python3 scripts/pkc_search.py JWT --bundle $BUNDLE --json \
     | python3 -c \"import json,sys; d=json.load(sys.stdin); assert d['count']>=1; assert d['engine'] in ('index','rg','scan')\""
+step "search bm25" bash -c "
+  python3 scripts/pkc_search.py 'why JWT refresh cookies' --bundle $BUNDLE --rank bm25 --json \
+    | python3 -c \"import json,sys; d=json.load(sys.stdin); assert d['count']>=1; assert d['results'][0]['path']=='/decisions/use-jwt-for-session.md'\""
 step "index" bash -c "
   python3 scripts/pkc_index.py status --bundle $BUNDLE --json \
     | python3 -c \"import json,sys; d=json.load(sys.stdin); assert d['fts5'] is True\""

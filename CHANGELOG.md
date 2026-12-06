@@ -2,6 +2,81 @@
 
 ## Unreleased
 
+## 0.11.0 — 2026-12-05
+
+Opt-in BM25 search with a keyword field built from the PKC schemas, and
+follow-up reads in `knowledge-retriever`. Default `pkc_search` ranking is
+unchanged. Measured by the second-brain retrieval lab (planning-board #344).
+
+### Added
+
+- **`pkc_search.py --rank bm25`** (opt-in; the default `--rank terms` is
+  unchanged). OR-semantics BM25 over title, description, tags, key frontmatter
+  fields (status, date, attendees, owner, severity, ...), linked-note titles and
+  body, with light suffix stemming. A question rarely repeats every word of the
+  note that answers it, so AND matching drops the right note.
+- **Keyword field** (`scripts/pkc_rank.py`). Each note gets a short,
+  searched-only field built from what the PKC schemas already know: type and
+  aliases, people (attendees, deciders, owner, names in the body), dates (ISO
+  and "Oct 21" forms, month names), ids (ticket/ADR/PR numbers, worklog_id,
+  external_id, branch, parent), meeting kind (status, standup, handoff, ...),
+  status/severity/priority/level/kind, system names (acronyms, CamelCase),
+  titles of linked projects/features/epics/meetings/decisions, and typed-link
+  rel names. It is scored as its own BM25 field at weight 0.25
+  (`--keys-weight`, 0 turns it off).
+- **`--exclude`** leaves already-read notes out, for follow-up searches.
+- `knowledge-retriever` now searches with `--rank bm25 --limit 8`, opens the 3
+  best notes, and may run up to 2 follow-up rounds of at most 3 targeted
+  searches (`--exclude` the notes already read) when a name, date, number,
+  reason or current state is still missing.
+
+### How we found and checked it (methodology)
+
+- **Corpus and questions.** The second-brain retrieval lab (planning-board
+  #344) loaded a real private client PKC brain (3,607 notes; not named, and
+  none of its content is in this repo or its tests). 36 questions with gold
+  answers were frozen before any run: 22 for tuning, 14 held out and never
+  tuned on.
+- **Judging.** Claude Haiku answers each question from only the retrieved
+  context. A separate Claude Sonnet judge, blind to the setup and with answers
+  under shuffled random keys, grades each answer against the gold
+  (correct 1, partial 0.5, wrong 0).
+- **Loop.** One change per round, stop after 3 rounds without improvement.
+  Keyword-field weight on the tuning set: 1.0 scored 0.841, 1.0 without people
+  0.773, 0.5 0.864, **0.25 0.909**, 0.1 0.864.
+- **Before / after (3 runs each).** Tuning 0.852 to **0.917**; held out 0.917
+  to **0.905**, within run-to-run noise. Context per question 8.8k to
+  **7.3k tokens (-17%)**.
+- **Plugin check.** The shipped ranker, run on the same private copy without a
+  model: tuning recall@5 0.64 to **0.73** with the field, held out 0.86 to
+  0.86.
+- **Cost.** All answering and judging ran through Claude Code subagents on a
+  subscription; no paid API runs.
+- **Follow-up reads, end to end.** Haiku ran the real retriever procedure
+  against the shipped `pkc_search --rank bm25` on the same private copy:
+  search, open the 3 best notes, answer; then the same with up to 2
+  follow-up rounds. Blind Sonnet judge, one run each:
+
+  | | tuning (22) | held out (14) | all 36 | notes opened (est. tokens) |
+  |---|---|---|---|---|
+  | single pass | 0.932 | 0.893 | 0.917 | ~4.5k |
+  | with follow-up rounds | 0.932 | **0.964** | **0.944** | ~4.3k |
+
+  The follow-up rounds fixed the held-out "when" question below and a
+  superseded-login question (the first notes described the old state); they
+  cost one partial and one miss on the tuning set, so tuning tied. Token
+  figures count only the notes opened, estimated at 4 characters per token.
+- **Known gap.** One held-out question (a "when" question) failed in all 3 runs
+  with the field. Its source note was in neither context, with or without the
+  field, so it was left alone rather than tuned on. With follow-up reads in
+  the real retriever it is answered.
+
+### Fixed
+
+- Search results no longer crash the text renderer when an unquoted
+  `description` contains `: ` (the mini-parser returns a one-key map there);
+  title and description are rejoined as text.
+
 ## 0.10.2 — 2026-12-05
 
 Typed links written as a nested `rel:` map are no longer dropped. Found by the
