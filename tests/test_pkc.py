@@ -1316,6 +1316,72 @@ class TestSearch(unittest.TestCase):
         self.assertTrue(any("jwt" in h["title"].lower() or "jwt" in h["path"].lower() for h in hits))
 
 
+class TestRankBM25(unittest.TestCase):
+    """--rank bm25 + the schema-derived keyword field (pkc_rank, retrieval lab #344)."""
+
+    def _bundle(self) -> Path:
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        (tmp / "index.md").write_text("---\nokf_version: 0.1\ntitle: T\n---\n")
+        for d in ("meetings", "decisions", "features"):
+            (tmp / d).mkdir()
+        (tmp / "features/billing-export.md").write_text(
+            "---\ntype: Feature\ntitle: Billing export\n---\n# Billing export\n"
+        )
+        (tmp / "meetings/m1.md").write_text(
+            "---\ntype: Meeting\ntitle: Handoff planning\ndate: 2026-10-21\n"
+            "attendees:\n  - dana-reyes\n  - omar-kale\n"
+            "links:\n  - target: /features/billing-export.md\n    rel: about\n---\n"
+            "# Handoff planning\nWe agreed who owns the export after the transition.\n"
+        )
+        (tmp / "decisions/d1.md").write_text(
+            "---\ntype: DecisionRecord\ntitle: Use nightly batch\nstatus: accepted\n---\n"
+            "# Use nightly batch\nRun the export as a nightly batch job.\n"
+        )
+        return tmp
+
+    def test_keyword_field_has_schema_entities(self):
+        import pkc_rank
+        fm = {"type": "Meeting", "title": "Handoff planning", "date": "2026-10-21",
+              "attendees": ["dana-reyes"]}
+        titles = {"/features/billing-export.md": ("feature", "Billing export")}
+        text = pkc_rank.keyword_text(fm, "", [{"target": "/features/billing-export.md", "rel": "about"}], titles)
+        for word in ("meeting", "october", "2026-10-21", "dana", "handoff", "Billing export", "about"):
+            self.assertIn(word, text)
+
+    def test_or_semantics_finds_partial_match(self):
+        b = self._bundle()
+        # "standup" is in no note; AND ranking finds nothing, BM25 still ranks the meeting.
+        self.assertEqual(search(b, "handoff standup dana", limit=5)[0], [])
+        hits, _ = search(b, "handoff standup dana", limit=5, rank="bm25")
+        self.assertEqual(hits[0]["path"], "/meetings/m1.md")
+
+    def test_keyword_field_answers_date_and_people(self):
+        b = self._bundle()
+        hits, _ = search(b, "what did Omar agree in October", limit=5, rank="bm25")
+        self.assertEqual(hits[0]["path"], "/meetings/m1.md")
+        # Month names only exist in the keyword field (the note says 2026-10-21).
+        none, _ = search(b, "October", limit=5, rank="bm25", keys_weight=0)
+        self.assertEqual(none, [])
+        some, _ = search(b, "October", limit=5, rank="bm25")
+        self.assertEqual([h["path"] for h in some], ["/meetings/m1.md"])
+
+    def test_exclude_and_type_filter(self):
+        b = self._bundle()
+        hits, _ = search(b, "export", limit=5, rank="bm25", exclude={"/meetings/m1.md"})
+        self.assertNotIn("/meetings/m1.md", [h["path"] for h in hits])
+        hits, _ = search(b, "export", limit=5, rank="bm25", types=["DecisionRecord"])
+        self.assertEqual([h["path"] for h in hits], ["/decisions/d1.md"])
+
+    def test_cli_json(self):
+        b = self._bundle()
+        out = subprocess.run(
+            [sys.executable, str(ROOT / "scripts/pkc_search.py"), "handoff", "--bundle", str(b),
+             "--rank", "bm25", "--json"], capture_output=True, text=True, check=True)
+        data = json.loads(out.stdout)
+        self.assertEqual(data["results"][0]["path"], "/meetings/m1.md")
+
+
 class TestDigest(unittest.TestCase):
     def test_digest_has_sections(self):
         data = digest_collect(ROOT / "sample-knowledge", days=3650)

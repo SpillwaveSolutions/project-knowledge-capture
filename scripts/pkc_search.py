@@ -23,6 +23,7 @@ from typing import Any
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pkc_common import (  # noqa: E402
     find_rg,
+    frontmatter_links,
     is_concept_rel,
     iter_concepts,
     parse_frontmatter,
@@ -30,6 +31,7 @@ from pkc_common import (  # noqa: E402
     rg_list_files,
 )
 from pkc_index import open_graph  # noqa: E402
+import pkc_rank  # noqa: E402
 
 
 def tokenize(q: str) -> list[str]:
@@ -121,7 +123,15 @@ def search(
     use_rg: bool | None = None,
     use_index: bool | None = None,
     index_engine: str = "index",
+    rank: str = "terms",
+    keys_weight: float = pkc_rank.DEFAULT_KEYS_WEIGHT,
+    exclude: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
+    if rank == "bm25":
+        return _search_bm25(
+            bundle, query, types=types, limit=limit, path_prefix=path_prefix,
+            keys_weight=keys_weight, exclude=exclude or set(),
+        ), "scan"
     terms = tokenize(query)
     if not terms:
         return [], "scan"
@@ -184,6 +194,8 @@ def search(
                 hits.append("body")
         if missing or score <= 0:
             continue
+        if exclude and rel in exclude:
+            continue
 
         snippet = _snippet(body or hay_desc, terms)
         results.append(
@@ -201,6 +213,56 @@ def search(
 
     results.sort(key=lambda r: (-r["score"], r["title"]))
     return results[:limit], engine
+
+
+def _search_bm25(
+    bundle: Path,
+    query: str,
+    *,
+    types: list[str] | None,
+    limit: int,
+    path_prefix: str | None,
+    keys_weight: float,
+    exclude: set[str],
+) -> list[dict[str, Any]]:
+    """OR-semantics BM25 over every concept, plus the keyword field (pkc_rank).
+
+    Every note is read because BM25 needs corpus statistics and a question
+    rarely repeats all the words of the note that answers it, so the rg/index
+    AND prefilter would drop the right note. Statistics cover the whole bundle;
+    type, prefix and exclude filters apply to the ranked list.
+    """
+    bundle = bundle.resolve()
+    type_filter = {t.lower() for t in (types or []) if t}
+    notes: dict[str, dict[str, Any]] = {}
+    for path in iter_concepts(bundle):
+        rel = "/" + path.relative_to(bundle).as_posix()
+        fm, body = parse_frontmatter(path.read_text(encoding="utf-8"))
+        notes[rel] = {"fm": fm, "body": body, "links": frontmatter_links(fm)}
+    terms = tokenize(query)
+    results: list[dict[str, Any]] = []
+    for rel, score in pkc_rank.rank(notes, query, keys_weight=keys_weight):
+        if rel in exclude or not _prefix_ok(rel, path_prefix or ""):
+            continue
+        fm, body = notes[rel]["fm"], notes[rel]["body"]
+        ctype = str(fm.get("type") or "Unknown")
+        if type_filter and ctype.lower() not in type_filter:
+            continue
+        results.append(
+            {
+                "path": rel,
+                "type": ctype,
+                "title": fm.get("title") or Path(rel).stem,
+                "description": fm.get("description") or "",
+                "status": fm.get("status"),
+                "score": round(score, 4),
+                "hits": [],
+                "snippet": _snippet(body or str(fm.get("description") or ""), terms),
+            }
+        )
+        if len(results) >= limit:
+            break
+    return results
 
 
 def _snippet(body: str, terms: list[str], width: int = 160) -> str:
@@ -237,8 +299,9 @@ def render(results: list[dict[str, Any]], query: str) -> str:
         if r.get("snippet"):
             lines.append("")
             lines.append(f"> {r['snippet']}")
-        lines.append("")
-        lines.append(f"_hits: {', '.join(r['hits'])}_")
+        if r.get("hits"):
+            lines.append("")
+            lines.append(f"_hits: {', '.join(r['hits'])}_")
         lines.append("")
     return "\n".join(lines)
 
@@ -272,6 +335,24 @@ def main(argv: list[str] | None = None) -> int:
         choices=("auto", "index", "fts", "rg", "scan"),
         default="auto",
         help="Force a retrieval rung. 'fts' uses FTS5 MATCH (not score-identical).",
+    )
+    parser.add_argument(
+        "--rank",
+        choices=("terms", "bm25"),
+        default="terms",
+        help="terms: AND-matched weighted term counts (default). bm25: OR-semantics BM25 "
+        "plus the schema-derived keyword field; reads every note.",
+    )
+    parser.add_argument(
+        "--keys-weight",
+        type=float,
+        default=pkc_rank.DEFAULT_KEYS_WEIGHT,
+        help="--rank bm25: weight of the keyword field (0 turns it off). Default 0.25.",
+    )
+    parser.add_argument(
+        "--exclude",
+        default="",
+        help="Comma-separated bundle paths to leave out (e.g. notes already read)",
     )
     args = parser.parse_args(argv)
 
@@ -324,6 +405,9 @@ def main(argv: list[str] | None = None) -> int:
         use_rg=use_rg,
         use_index=use_index,
         index_engine=index_engine,
+        rank=args.rank,
+        keys_weight=args.keys_weight,
+        exclude={("/" + e.strip().lstrip("/")) for e in args.exclude.split(",") if e.strip()},
     )
 
     if args.json:
