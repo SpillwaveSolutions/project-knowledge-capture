@@ -529,6 +529,11 @@ def _needs_quote(s: str) -> bool:
     return bool(_YAML_NUMBER_START.match(s) or _YAML_SPECIAL_FLOAT.fullmatch(s))
 
 
+# JSON already escapes C0 controls. YAML also rejects or interprets these
+# literal code points inside JSON strings. Keep supplementary characters intact.
+_YAML_UNSAFE = re.compile(r"[\x7f-\x9f\u2028\u2029\ud800-\udfff\ufeff\ufffe\uffff]")
+
+
 def _fmt_scalar(value: Any) -> str:
     if value is None:
         return "null"
@@ -538,8 +543,8 @@ def _fmt_scalar(value: Any) -> str:
         return str(value)
     s = str(value)
     if _needs_quote(s):
-        # A JSON string is a valid YAML double-quoted scalar. Escape what YAML cannot hold raw.
-        return json.dumps(s, ensure_ascii=not all(_yaml_printable(c) or c in "\n\t\r" for c in s))
+        encoded = json.dumps(s, ensure_ascii=False)
+        return _YAML_UNSAFE.sub(lambda m: f"\\u{ord(m[0]):04x}", encoded)
     return s
 
 
