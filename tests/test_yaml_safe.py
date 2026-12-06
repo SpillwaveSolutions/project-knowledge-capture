@@ -24,6 +24,8 @@ CASES = [
     "", "a: b # c - d", "line\nbreak", "tab\tin", "C:\\path", "x,y", ", lead comma",
     "émoji ✓", "Plain words", "/concepts/northstar.md", "grok-bot/okf-graph-eng",
     "Title: colon, # hash, - dash",
+    "=", "<<", "0b101", "+0x1f", "0x1_F", "1.5_0", "1_000", ".5", "-.inf", ".NaN", "12:30:45",
+    "3 tips for agents", "del\x7f", "nel\x85", "ls\u2028", "bom\ufeff", "Pros and cons",
 ]
 
 
@@ -45,6 +47,11 @@ class YamlSafeTest(unittest.TestCase):
                 meta, _ = parse_frontmatter(text)
                 self.assertEqual(meta["title"], case)
                 self.assertEqual(meta["tags"][0], case)
+
+    def test_single_quoted_values_are_literal(self):
+        meta, _ = parse_frontmatter("---\npath: 'C:\\new\\table'\nnote: 'it''s'\n---\n\nbody\n")
+        self.assertEqual(meta["path"], "C:\\new\\table")
+        self.assertEqual(meta["note"], "it's")
 
     def test_plain_words_stay_plain(self):
         text = dump_frontmatter({"title": "Plain words", "tags": ["a", "b-c"]})

@@ -333,6 +333,9 @@ def _scalar(value: str) -> Any:
             return []
         return [_scalar(p.strip()) for p in _split_csv(inner)]
     if _is_quoted(value):
+        if value[0] == "'":
+            # YAML single quotes are literal: only '' is special.
+            return value[1:-1].replace("''", "'")
         return _unescape(value[1:-1])
     if value.lower() in ("true", "yes"):
         return True
@@ -502,11 +505,15 @@ def _dump_key(key: str, value: Any, indent: int) -> list[str]:
 # scripts/okf_v03.py; the cases in tests/test_yaml_safe.py come from there.
 _YAML_SPECIAL_ANYWHERE = set(":#{}[]&*!|>'\"%@`")
 _YAML_SPECIAL_START = set("-?,") | _YAML_SPECIAL_ANYWHERE
-_YAML_RESERVED = {"true", "false", "yes", "no", "on", "off", "null", "y", "n", "~", "none"}
-_YAML_NUMBER_LIKE = re.compile(
-    r"[-+]?(\d[\d_]*)?(\.\d*)?([eE][-+]?\d+)?|0x[0-9a-fA-F]+|0o[0-7]+|[-+]?\.(inf|Inf|INF)|\.(nan|NaN|NAN)"
-)
-_YAML_DATE_LIKE = re.compile(r"\d{4}-\d{1,2}-\d{1,2}")
+_YAML_RESERVED = {"true", "false", "yes", "no", "on", "off", "null", "y", "n", "~", "none", "=", "<<"}
+# Anything that starts like a number (sign or dot, then a digit) may read back
+# as an int, float, date, or sexagesimal number under some YAML reader.
+_YAML_NUMBER_START = re.compile(r"[-+.]?\d")
+_YAML_SPECIAL_FLOAT = re.compile(r"[-+]?\.(inf|nan)", re.IGNORECASE)
+
+
+def _yaml_printable(c: str) -> bool:
+    return c.isprintable() and c not in "\u0085\u2028\u2029\ufeff"
 
 
 def _needs_quote(s: str) -> bool:
@@ -515,11 +522,11 @@ def _needs_quote(s: str) -> bool:
         return True
     if s[0] in _YAML_SPECIAL_START or any(c in _YAML_SPECIAL_ANYWHERE for c in s):
         return True
-    if any(ord(c) < 32 for c in s):
+    if not all(_yaml_printable(c) for c in s):
         return True
     if s.lower() in _YAML_RESERVED:
         return True
-    return bool(_YAML_NUMBER_LIKE.fullmatch(s) or _YAML_DATE_LIKE.fullmatch(s))
+    return bool(_YAML_NUMBER_START.match(s) or _YAML_SPECIAL_FLOAT.fullmatch(s))
 
 
 def _fmt_scalar(value: Any) -> str:
@@ -531,8 +538,8 @@ def _fmt_scalar(value: Any) -> str:
         return str(value)
     s = str(value)
     if _needs_quote(s):
-        # A JSON string is a valid YAML double-quoted scalar.
-        return json.dumps(s, ensure_ascii=False)
+        # A JSON string is a valid YAML double-quoted scalar. Escape what YAML cannot hold raw.
+        return json.dumps(s, ensure_ascii=not all(_yaml_printable(c) or c in "\n\t\r" for c in s))
     return s
 
 
