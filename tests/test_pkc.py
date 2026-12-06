@@ -1300,7 +1300,7 @@ class TestKnowledgeRetrieverContract(unittest.TestCase):
         self.assertIn("architecture-retriever", text)
 
 
-from pkc_search import search  # noqa: E402
+from pkc_search import render, search  # noqa: E402
 from pkc_digest import collect as digest_collect  # noqa: E402
 from pkc_release_notes import notes_for_release, load_nodes  # noqa: E402
 from pkc_thread import normalize_thread  # noqa: E402
@@ -1372,6 +1372,17 @@ class TestRankBM25(unittest.TestCase):
         self.assertNotIn("/meetings/m1.md", [h["path"] for h in hits])
         hits, _ = search(b, "export", limit=5, rank="bm25", types=["DecisionRecord"])
         self.assertEqual([h["path"] for h in hits], ["/decisions/d1.md"])
+
+    def test_colon_in_unquoted_description_renders(self):
+        b = self._bundle()
+        (b / "meetings/m2.md").write_text(
+            "---\ntype: Meeting\ntitle: Weekly sync\ndescription: Next meeting: Monday 10 AM\n---\nbody\n"
+        )
+        for rank in ("terms", "bm25"):
+            hits, _ = search(b, "weekly sync", limit=5, rank=rank)
+            self.assertIsInstance(hits[0]["description"], str)
+            self.assertIn("Monday", hits[0]["description"])
+            render(hits, "weekly sync")
 
     def test_cli_json(self):
         b = self._bundle()

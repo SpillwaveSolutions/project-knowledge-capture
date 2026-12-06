@@ -131,6 +131,18 @@ SUMMARY_FIELDS = (
 )
 
 
+def as_text(v: Any) -> str:
+    """Frontmatter value as plain text. An unquoted scalar holding ": " comes back
+    from the mini-parser as a one-key dict; rejoin it instead of printing a dict."""
+    if v is None:
+        return ""
+    if isinstance(v, dict):
+        return "; ".join(f"{k}: {as_text(x)}" if x not in (None, "") else str(k) for k, x in v.items())
+    if isinstance(v, list):
+        return ", ".join(as_text(x) for x in v)
+    return str(v)
+
+
 def _as_list(v: Any) -> list[str]:
     if isinstance(v, list):
         return [" ".join(map(str, x.values())) if isinstance(x, dict) else str(x) for x in v]
@@ -147,7 +159,7 @@ def _date_tokens(y: str, m: int, d: int) -> list[str]:
 
 def keyword_text(fm: dict[str, Any], body: str, links: Iterable[dict[str, str]], titles: dict[str, tuple[str, str]]) -> str:
     """Searched-only keyword field for one note. ``titles`` maps path -> (type, title)."""
-    title = str(fm.get("title") or "")
+    title = as_text(fm.get("title"))
     ctype = str(fm.get("type") or "").lower()
     out: list[str] = []
     if ctype:
@@ -178,7 +190,7 @@ def keyword_text(fm: dict[str, Any], body: str, links: Iterable[dict[str, str]],
         m = m.strip()
         out += [m.lower(), re.sub(r"[-#\s]", "", m.lower()), re.sub(r"\D", "", m)]
     # meeting kind
-    out += [m.replace("-", "") for m in MEETING_KINDS.findall((title + " " + str(fm.get("description") or "")).lower())]
+    out += [m.replace("-", "") for m in MEETING_KINDS.findall((title + " " + as_text(fm.get("description"))).lower())]
     # status-like fields
     for f in STATUS_FIELDS:
         for v in _as_list(fm.get(f)):
@@ -198,7 +210,7 @@ def keyword_text(fm: dict[str, Any], body: str, links: Iterable[dict[str, str]],
 
 
 def summary_text(fm: dict[str, Any], links: Iterable[dict[str, str]], titles: dict[str, tuple[str, str]]) -> str:
-    parts = [str(fm.get("title") or ""), str(fm.get("description") or ""), " ".join(map(str, fm.get("tags") or []))]
+    parts = [as_text(fm.get("title")), as_text(fm.get("description")), as_text(fm.get("tags"))]
     for k in SUMMARY_FIELDS:
         v = fm.get(k)
         if v:
@@ -220,7 +232,7 @@ def rank(
 
     Returns (path, score) pairs, best first, score > 0 only.
     """
-    titles = {p: (str(n["fm"].get("type") or "").lower(), str(n["fm"].get("title") or "")) for p, n in notes.items()}
+    titles = {p: (str(n["fm"].get("type") or "").lower(), as_text(n["fm"].get("title"))) for p, n in notes.items()}
     main = BM25({p: tokenize(summary_text(n["fm"], n["links"], titles) + "\n" + n["body"]) for p, n in notes.items()})
     q = tokenize(query)
     scores = main.score(q)

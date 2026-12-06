@@ -202,8 +202,8 @@ def search(
             {
                 "path": rel,
                 "type": ctype,
-                "title": fm.get("title") or path.stem,
-                "description": fm.get("description") or "",
+                "title": pkc_rank.as_text(fm.get("title")) or path.stem,
+                "description": pkc_rank.as_text(fm.get("description")),
                 "status": fm.get("status"),
                 "score": score,
                 "hits": sorted(set(hits)),
@@ -252,12 +252,12 @@ def _search_bm25(
             {
                 "path": rel,
                 "type": ctype,
-                "title": fm.get("title") or Path(rel).stem,
-                "description": fm.get("description") or "",
+                "title": pkc_rank.as_text(fm.get("title")) or Path(rel).stem,
+                "description": pkc_rank.as_text(fm.get("description")),
                 "status": fm.get("status"),
                 "score": round(score, 4),
                 "hits": [],
-                "snippet": _snippet(body or str(fm.get("description") or ""), terms),
+                "snippet": _snippet(body or pkc_rank.as_text(fm.get("description")), terms),
             }
         )
         if len(results) >= limit:
