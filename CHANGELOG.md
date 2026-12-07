@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **OKF v0.3 trust shapes (planning-board #365).** `write_concept` converts
+  the booleans capture scripts pass into `generated: {by, at}` and
+  `verified: [{by, at}]` (sections 5.2 and 5.3). `generated.at` is the
+  concept's `timestamp`, so `stable_timestamp` keeps a review current. A
+  script's `verified: true` is a machine event by `pkc/capture`; PKC never
+  writes a `human:` event. Earlier events are never dropped by a recapture.
+  New `trust_tier`, `is_verified` and `concept_time` helpers; doctor,
+  digest and release notes use them, so a bundle migrated by the one-pass
+  OKF v0.3 migration (no `timestamp`, time in `generated.at`) still reads.
+  Doctor and digest JSON add `trust`. sample-knowledge trust fields are
+  migrated. Not yet in this release: index/log shapes (#364) and status
+  words (#366) for PKC bundles, which need PKC reader support first.
+
 ## 0.11.0 — 2026-12-05
 
 Opt-in BM25 search with a keyword field built from the PKC schemas, and

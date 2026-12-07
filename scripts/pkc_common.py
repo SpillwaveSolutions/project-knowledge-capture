@@ -166,6 +166,95 @@ def utc_now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
 
 
+# OKF v0.3 trust shapes (planning-board #365) ---------------------------------
+#
+# section 5.2: ``generated: {by, at}`` and ``verified: [{by, at}]``.
+# section 5.3: only verified events at or after generated.at count; a
+# ``human:`` actor means human-reviewed, any other actor machine-confirmed.
+# Capture scripts still pass booleans; write_concept converts them here, so
+# the single write path owns the shape. PKC never invents a ``human:`` event:
+# a script's ``verified: True`` is recorded as a machine event by PKC_ACTOR.
+
+PKC_ACTOR = "pkc/capture"
+TIERS = ("human-reviewed", "machine-confirmed", "unverified")
+_ACTOR_RE = re.compile(r"^([^\s/:]+/\S+|[A-Za-z][A-Za-z0-9+.-]*:\S+)$")
+
+
+def _moment(value: Any) -> datetime | None:
+    if not value:
+        return None
+    try:
+        stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo else stamp.replace(tzinfo=timezone.utc)
+
+
+def trust_tier(fm: dict[str, Any]) -> str:
+    """OKF v0.3 section 5.3 tier. A legacy boolean ``verified: true`` counts as machine-confirmed."""
+    events = fm.get("verified")
+    if events is True or events == "true":
+        return "machine-confirmed"
+    gen = fm.get("generated")
+    gen_at = _moment(gen.get("at")) if isinstance(gen, dict) else None
+    current = []
+    for event in events if isinstance(events, list) else []:
+        if not isinstance(event, dict) or not event.get("by"):
+            continue
+        at = _moment(event.get("at"))
+        if gen_at is None or (at is not None and at >= gen_at):
+            current.append(str(event["by"]))
+    if any(by.startswith("human:") for by in current):
+        return "human-reviewed"
+    return "machine-confirmed" if current else "unverified"
+
+
+def concept_time(fm: dict[str, Any]) -> Any:
+    """When the content was written: ``timestamp``, a legacy ``date``, or ``generated.at``.
+
+    A bundle migrated by the one-pass OKF v0.3 migration has no
+    ``timestamp``; its time lives in ``generated.at``.
+    """
+    gen = fm.get("generated")
+    return fm.get("timestamp") or fm.get("date") or (gen.get("at") if isinstance(gen, dict) else None)
+
+
+def is_verified(fm: dict[str, Any]) -> bool:
+    return trust_tier(fm) != "unverified"
+
+
+def to_v03_trust(fm: dict[str, Any], previous: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Convert boolean ``generated``/``verified`` to OKF v0.3 shapes at write time.
+
+    ``generated.at`` is the concept's ``timestamp``, so ``stable_timestamp``
+    keeps it stable and a recorded review stays current. Earlier verified
+    events are kept. ``author`` names the generator when it is an actor ID.
+    """
+    out = dict(fm)
+    stamp = out.get("timestamp")
+    author = out.get("author")
+    by = author if isinstance(author, str) and _ACTOR_RE.match(author) else PKC_ACTOR
+    gen = out.get("generated")
+    if not isinstance(gen, dict) and stamp:
+        out["generated"] = {"by": by, "at": str(stamp)}
+    elif isinstance(gen, dict) and stamp and gen.get("at") != str(stamp):
+        out["generated"] = {**gen, "at": str(stamp)}
+    old_events = (previous or {}).get("verified")
+    events = list(old_events) if isinstance(old_events, list) else []
+    flag = out.get("verified")
+    if isinstance(flag, list):
+        events = [e for e in flag if isinstance(e, dict)]
+    elif flag is True or flag == "true":
+        at = str(stamp) if stamp else utc_now()
+        if not any(isinstance(e, dict) and e.get("by") == PKC_ACTOR and e.get("at") == at for e in events):
+            events.append({"by": PKC_ACTOR, "at": at})
+    if events:
+        out["verified"] = events
+    else:
+        out.pop("verified", None)
+    return out
+
+
 def slugify(text: str, max_len: int = 80) -> str:
     text = text.strip().lower()
     text = re.sub(r"[^\w\s-]", "", text, flags=re.UNICODE)
@@ -606,24 +695,26 @@ def write_concept(
                 if not frontmatter.get("force"):
                     return path, "refused"
             new_fm = {**old_fm, **{k: v for k, v in frontmatter.items() if k != "force"}}
-            if "timestamp" in old_fm and old_fm.get("title") == new_fm.get("title"):
+            old_time = concept_time(old_fm)
+            if old_time and old_fm.get("title") == new_fm.get("title"):
                 if frontmatter.get("stable_timestamp"):
-                    new_fm["timestamp"] = old_fm["timestamp"]
+                    new_fm["timestamp"] = old_time
             new_fm.pop("force", None)
             new_fm.pop("stable_timestamp", None)
+            new_fm = to_v03_trust(new_fm, old_fm)
             content = dump_frontmatter(new_fm) + "\n" + (body.strip() or old_body).rstrip() + "\n"
             if content == existing:
                 return path, "skipped"
             if not dry_run:
                 path.write_text(content, encoding="utf-8")
             return path, "updated"
-        content = dump_frontmatter(frontmatter) + "\n" + body.rstrip() + "\n"
+        content = dump_frontmatter(to_v03_trust(frontmatter)) + "\n" + body.rstrip() + "\n"
         if content == existing:
             return path, "skipped"
         if not dry_run:
             path.write_text(content, encoding="utf-8")
         return path, "updated"
-    fm = {k: v for k, v in frontmatter.items() if k not in ("force", "stable_timestamp")}
+    fm = to_v03_trust({k: v for k, v in frontmatter.items() if k not in ("force", "stable_timestamp")})
     if not dry_run:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(dump_frontmatter(fm) + "\n" + body.rstrip() + "\n", encoding="utf-8")

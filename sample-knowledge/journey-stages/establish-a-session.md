@@ -5,10 +5,10 @@ description: The operator has a session that will expire
 outcome: The operator has a session that will expire
 success_metric: Time to a usable session
 order: 1
-tags: [journey-stage]
+tags:
+  - journey-stage
 timestamp: "2026-08-03T20:00:00Z"
 status: active
-verified: false
 wiki_key: stage-establish-a-session
 truth_state: current
 links:
@@ -18,6 +18,8 @@ links:
     rel: realized_by
   - target: /personas/operator.md
     rel: for_persona
+x-sbc-legacy:
+  verified: false
 ---
 
 # Establish a session

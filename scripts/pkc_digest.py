@@ -19,6 +19,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pkc_common import (  # noqa: E402
+    concept_time,
+    is_verified,
+    trust_tier,
     iter_concepts,
     parse_frontmatter,
     parse_iso_date,
@@ -59,14 +62,15 @@ def collect(
         ctype = str(fm.get("type") or "Unknown")
         by_type[ctype] = by_type.get(ctype, 0) + 1
         title = fm.get("title") or path.stem
-        ts = _aware(parse_iso_date(fm.get("timestamp") or fm.get("date")))
+        ts = _aware(parse_iso_date(concept_time(fm)))
         item = {
             "path": rel,
             "type": ctype,
             "title": title,
             "status": fm.get("status"),
-            "timestamp": fm.get("timestamp") or fm.get("date"),
-            "verified": fm.get("verified"),
+            "timestamp": concept_time(fm),
+            "verified": is_verified(fm),
+            "trust": trust_tier(fm),
         }
 
         if ts and ts >= since:
@@ -82,7 +86,7 @@ def collect(
         ):
             questions.append(item)
 
-        if ctype == "Assumption" and fm.get("verified") is not True:
+        if ctype == "Assumption" and not is_verified(fm):
             if str(fm.get("status") or "unvalidated").lower() in (
                 "unvalidated",
                 "proposed",
@@ -92,7 +96,7 @@ def collect(
 
         # needs verification queue
         needs = False
-        if fm.get("verified") is False and ctype in (
+        if not is_verified(fm) and ctype in (
             "Discovery",
             "Assumption",
             "DecisionRecord",

@@ -26,6 +26,7 @@ jobs:
       - run: python3 tests/test_yaml_safe.py
       - run: python3 tests/test_isolation.py
       - run: python3 tests/test_source_recall.py
+      - run: python3 tests/test_trust_v03.py
 
       # Glob, not a list. The hand-maintained list drifted: it was missing
       # digest, release_notes, thread, federate, and adr_import, all of which

@@ -2,9 +2,13 @@
 type: ContextPack
 title: Context pack for /features/user-authentication.md
 description: Progressive disclosure pack (1 hops, 8 nodes)
-timestamp: 2026-08-04T04:29:31Z
-generated: true
-tags: [pack, pkc, progressive-disclosure]
+timestamp: "2026-08-04T04:29:31Z"
+tags:
+  - pack
+  - pkc
+  - progressive-disclosure
+x-sbc-legacy:
+  generated: true
 ---
 
 # Context pack: `/features/user-authentication.md`

@@ -2,15 +2,16 @@
 type: Feature
 title: User authentication
 description: Sign-in, session, and refresh for end users
-tags: [feature, auth]
+tags:
+  - feature
+  - auth
 timestamp: "2026-08-03T20:00:00Z"
 status: active
-verified: false
 priority: high
 level: story
 wiki_key: feature-user-authentication
 truth_state: current
-worklog_id: 01KEXAMPLE0000000000000001
+worklog_id: "01KEXAMPLE0000000000000001"
 links:
   - target: /decisions/use-jwt-for-session.md
     rel: designed_by
@@ -32,6 +33,8 @@ links:
     rel: verified_by
   - target: /journey-stages/establish-a-session.md
     rel: derived_from
+x-sbc-legacy:
+  verified: false
 ---
 
 # User authentication

@@ -3,9 +3,11 @@ type: Question
 title: Need distributed revoke denylist in v1?
 description: Do we need a JWT denylist before shipping auth?
 status: open
-tags: [question, auth, security]
+tags:
+  - question
+  - auth
+  - security
 timestamp: "2026-08-03T17:30:00Z"
-verified: false
 wiki_key: question-revoke-denylist-v1
 truth_state: current
 links:
@@ -13,6 +15,8 @@ links:
     rel: blocks
   - target: /decisions/use-jwt-for-session.md
     rel: related_to
+x-sbc-legacy:
+  verified: false
 ---
 
 # Need distributed revoke denylist in v1?

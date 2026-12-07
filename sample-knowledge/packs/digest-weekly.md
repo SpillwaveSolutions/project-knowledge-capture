@@ -2,9 +2,13 @@
 type: ContextPack
 title: Knowledge digest (365d)
 description: Weekly/daily knowledge brief since 2025-08-04
-timestamp: 2026-08-04T18:44:19Z
-generated: true
-tags: [digest, pkc, brief]
+timestamp: "2026-08-04T18:44:19Z"
+tags:
+  - digest
+  - pkc
+  - brief
+x-sbc-legacy:
+  generated: true
 ---
 
 # Knowledge digest — last 365 days

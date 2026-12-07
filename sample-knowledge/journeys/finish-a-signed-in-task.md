@@ -6,10 +6,11 @@ goal: The task is done and the session can end
 trigger: The operator opens the product
 end_state: The task is done and the session is closed
 golden_thread: true
-tags: [journey, golden-thread]
+tags:
+  - journey
+  - golden-thread
 timestamp: "2026-08-03T20:00:00Z"
 status: active
-verified: false
 wiki_key: journey-finish-a-signed-in-task
 truth_state: current
 links:
@@ -19,6 +20,8 @@ links:
     rel: covers
   - target: /scenarios/session-reaches-its-limit.md
     rel: has_scenario
+x-sbc-legacy:
+  verified: false
 ---
 
 # Finish a signed-in task
