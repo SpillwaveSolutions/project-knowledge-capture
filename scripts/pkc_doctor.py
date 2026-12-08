@@ -13,6 +13,9 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from pkc_common import (  # noqa: E402
+    concept_time,
+    is_verified,
+    trust_tier,
     CATALOGS,
     frontmatter_links,
     iter_concepts,
@@ -45,9 +48,10 @@ def load_graph(bundle: Path) -> tuple[dict[str, dict[str, Any]], list[tuple[str,
             "type": fm.get("type") or "Unknown",
             "title": fm.get("title") or path.stem,
             "status": fm.get("status"),
-            "verified": fm.get("verified"),
+            "verified": is_verified(fm),
+            "trust": trust_tier(fm),
             "truth_state": fm.get("truth_state"),
-            "timestamp": fm.get("timestamp") or fm.get("date"),
+            "timestamp": concept_time(fm),
             "stale_after": fm.get("stale_after"),
             "fm": fm,
             "body": body,

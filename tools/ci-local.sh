@@ -34,6 +34,7 @@ echo "== unit tests =="
 step "test_pkc.py" python3 tests/test_pkc.py
 step "test_isolation.py" python3 tests/test_isolation.py
 step "test_concept_schemas.py" python3 tests/test_concept_schemas.py
+step "test_trust_v03.py" python3 tests/test_trust_v03.py
 
 echo "== compile =="
 step "py_compile all scripts" bash -c 'python3 -m py_compile scripts/pkc_*.py scripts/brain_session.py'

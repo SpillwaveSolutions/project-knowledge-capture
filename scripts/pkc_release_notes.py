@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from pkc_common import frontmatter_links, iter_concepts, parse_frontmatter, resolve_knowledge_root, utc_now  # noqa: E402
+from pkc_common import concept_time, frontmatter_links, iter_concepts, parse_frontmatter, resolve_knowledge_root, utc_now  # noqa: E402
 
 MD_LINK = re.compile(r"\[([^\]]+)\]\((/[^)]+)\)")
 
@@ -39,7 +39,7 @@ def load_nodes(bundle: Path) -> dict[str, dict[str, Any]]:
             "title": fm.get("title") or path.stem,
             "description": fm.get("description") or "",
             "status": fm.get("status"),
-            "timestamp": fm.get("timestamp") or fm.get("date"),
+            "timestamp": concept_time(fm),
             "edges": edges,
             "body": body,
         }

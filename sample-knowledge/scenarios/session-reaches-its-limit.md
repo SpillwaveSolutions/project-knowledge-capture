@@ -7,10 +7,10 @@ steps:
   - Wait past the limit
   - Try the next action
 success_outcome: The next action is refused
-tags: [scenario]
+tags:
+  - scenario
 timestamp: "2026-08-03T20:00:00Z"
 status: active
-verified: false
 wiki_key: scenario-session-reaches-its-limit
 truth_state: current
 links:
@@ -18,6 +18,8 @@ links:
     rel: illustrates
   - target: /user-stories/session-expires-on-its-own.md
     rel: realized_by
+x-sbc-legacy:
+  verified: false
 ---
 
 # Session reaches its limit

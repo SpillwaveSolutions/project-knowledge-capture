@@ -7,12 +7,14 @@ goals:
   - Finish the task and end the session
 pain_points:
   - Sessions that never expire
-tags: [persona]
+tags:
+  - persona
 timestamp: "2026-08-03T20:00:00Z"
 status: active
-verified: false
 wiki_key: persona-operator
 truth_state: current
+x-sbc-legacy:
+  verified: false
 ---
 
 # Operator

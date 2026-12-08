@@ -2,10 +2,11 @@
 type: Design
 title: Auth middleware
 description: Request middleware that validates JWT and attaches principal
-tags: [design, auth]
+tags:
+  - design
+  - auth
 timestamp: "2026-08-03T21:00:00Z"
 status: active
-verified: false
 wiki_key: design-auth-middleware
 truth_state: current
 links:
@@ -13,6 +14,8 @@ links:
     rel: documents
   - target: /decisions/use-jwt-for-session.md
     rel: implements
+x-sbc-legacy:
+  verified: false
 ---
 
 # Auth middleware

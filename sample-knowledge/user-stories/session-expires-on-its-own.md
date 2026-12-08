@@ -10,10 +10,11 @@ acceptance_criteria:
   - An access token is rejected after the limit
 requirement_ids:
   - FR-001
-tags: [user-story, must]
+tags:
+  - user-story
+  - must
 timestamp: "2026-08-03T20:00:00Z"
 status: active
-verified: false
 wiki_key: user-story-session-expires-on-its-own
 truth_state: current
 links:
@@ -25,6 +26,8 @@ links:
     rel: traces_to
   - target: /stories/session-expires-on-its-own.md
     rel: maps_to
+x-sbc-legacy:
+  verified: false
 ---
 
 # Session expires on its own
