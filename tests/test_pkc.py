@@ -2317,5 +2317,21 @@ class TestSearchWholeWordNoTrustScoring(unittest.TestCase):
         hits, _ = search(b, "catalog", limit=5, rank="terms")
         self.assertEqual([h["path"] for h in hits], ["/decisions/d2.md"])
 
+
+    def test_bad_or_missing_bundle_is_an_error(self):
+        """#406: search never falls back to another folder (such as
+        sample-knowledge) and never answers from a missing bundle."""
+        import subprocess
+        script = Path(__file__).resolve().parents[1] / "scripts" / "pkc_search.py"
+        empty = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, empty, True)
+        (empty / "sample-knowledge").mkdir()
+        (empty / "sample-knowledge" / "index.md").write_text("---\ntitle: S\n---\n")
+        for args in (["--repo", str(empty)], ["--bundle", str(empty / "nowhere")]):
+            proc = subprocess.run([sys.executable, str(script), "anything", *args],
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 1, (args, proc.stdout, proc.stderr))
+            self.assertIn("bundle not found", proc.stderr)
+
 if __name__ == "__main__":
     sys.exit(main())
