@@ -35,7 +35,20 @@ import pkc_rank  # noqa: E402
 
 
 def tokenize(q: str) -> list[str]:
-    return [t for t in re.split(r"\s+", q.strip().lower()) if t]
+    """Whole-word query terms for ``--rank terms``: word tokens, stop words dropped.
+
+    Terms are matched as whole words (``_count``), never as substrings, so "if"
+    does not match "verified" and "log" does not match "catalog"."""
+    out = []
+    for t in re.findall(r"[a-z0-9][a-z0-9_.-]*[a-z0-9]|[a-z0-9]", q.lower()):
+        if t not in pkc_rank.STOP:
+            out.append(t)
+    return list(dict.fromkeys(out))
+
+
+def _count(hay: str, term: str) -> int:
+    """Whole-word occurrences of ``term`` in ``hay`` (both lowercase)."""
+    return len(re.findall(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", hay))
 
 
 def _prefix_ok(rel: str, prefix: str) -> bool:
@@ -123,7 +136,7 @@ def search(
     use_rg: bool | None = None,
     use_index: bool | None = None,
     index_engine: str = "index",
-    rank: str = "terms",
+    rank: str = "bm25",
     keys_weight: float = pkc_rank.DEFAULT_KEYS_WEIGHT,
     exclude: set[str] | None = None,
 ) -> tuple[list[dict[str, Any]], str]:
@@ -175,14 +188,14 @@ def search(
         hits: list[str] = []
         missing = False
         for term in terms:
-            if term not in full:
+            if not _count(full, term):
                 missing = True
                 break
-            # AND semantics
-            c_title = hay_title.count(term)
-            c_desc = hay_desc.count(term)
-            c_tags = hay_tags.count(term)
-            c_body = hay_body.count(term)
+            # AND semantics, whole words
+            c_title = _count(hay_title, term)
+            c_desc = _count(hay_desc, term)
+            c_tags = _count(hay_tags, term)
+            c_body = _count(hay_body, term)
             score += c_title * 10 + c_desc * 5 + c_tags * 4 + min(c_body, 8)
             if c_title:
                 hits.append("title")
@@ -308,7 +321,7 @@ def render(results: list[dict[str, Any]], query: str) -> str:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="PKC full-text search")
-    parser.add_argument("query", help="Search terms (AND)")
+    parser.add_argument("query", help="Search question or terms")
     parser.add_argument("--repo", default=".")
     parser.add_argument("--bundle", default=None)
     parser.add_argument("--type", dest="types", default=None, help="Comma-separated types")
@@ -339,9 +352,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--rank",
         choices=("terms", "bm25"),
-        default="terms",
-        help="terms: AND-matched weighted term counts (default). bm25: OR-semantics BM25 "
-        "plus the schema-derived keyword field; reads every note.",
+        default="bm25",
+        help="bm25 (default): OR-semantics BM25 over every note with whole-bundle "
+        "statistics, plus the schema-derived keyword field. terms: legacy AND-matched "
+        "whole-word term counts over rg/index candidates.",
     )
     parser.add_argument(
         "--keys-weight",

@@ -1,8 +1,14 @@
 #!/usr/bin/env python3
 """BM25 ranking plus a schema-derived keyword field for PKC search.
 
-Opt-in rung behind ``pkc_search.py --rank bm25``. The default ``--rank terms``
-(AND-matched weighted term counts) is unchanged.
+Default ranking of ``pkc_search.py`` (``--rank bm25``) since planning-board
+#406. ``--rank terms`` keeps the legacy AND-matched term counts.
+
+Matching is on whole word tokens with English stop words removed. Statistics
+come from every note in the bundle. Trust and lifecycle frontmatter
+(``status``, ``truth_state``, ``verified``, ``generated``, ``confidence``)
+is metadata and is never scored, so an OKF migration that only rewrites those
+keys cannot reorder results.
 
 Why this exists: the second-brain retrieval lab (planning-board #344) tested
 retrieval on a real private PKC brain (3,607 items) with 36 frozen questions
@@ -31,9 +37,17 @@ import re
 from collections import Counter
 from typing import Any, Iterable
 
-STOP = set(
-    """a an and are as at be by can do does for from how i in is it of on or
-the this to what when where which who why with we our you your should""".split()
+# English stop words (the common NLTK list plus question words).
+STOP = frozenset(
+    """a about above after again against all am an and any are aren as at be because
+been before being below between both but by can cannot could couldn did didn do does
+doesn doing don down during each few for from further had hadn has hasn have haven
+having he her here hers herself him himself his how i if in into is isn it its itself
+just ll me more most my myself no nor not now of off on once only or other ought our
+ours ourselves out over own re same shan she should shouldn so some such than that the
+their theirs them themselves then there these they this those through to too under
+until up ve very was wasn we were weren what when where which while who whom why will
+with won would wouldn you your yours yourself yourselves""".split()
 )
 
 DEFAULT_KEYS_WEIGHT = 0.25
@@ -124,9 +138,11 @@ NAME_TYPES = {"project", "feature", "epic", "story", "meeting", "decisionrecord"
 PEOPLE_FIELDS = ("attendees", "deciders", "owner", "owners", "assignee", "reporter", "author", "participants")
 DATE_FIELDS = ("date", "timestamp", "merged_at", "due", "created", "updated")
 ID_FIELDS = ("external_id", "worklog_id", "pr_number", "wiki_key", "branch", "parent", "id")
-STATUS_FIELDS = ("status", "severity", "priority", "level", "kind", "truth_state")
+# Workflow fields only. Lifecycle and trust keys (status, truth_state,
+# verified, generated, confidence) are OKF metadata, not content (#406).
+STATUS_FIELDS = ("severity", "priority", "level", "kind")
 SUMMARY_FIELDS = (
-    "status", "date", "attendees", "owner", "author", "severity", "priority",
+    "date", "attendees", "owner", "author", "severity", "priority",
     "result", "conclusion", "hypothesis", "version", "merged_at", "pr_number",
 )
 

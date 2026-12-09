@@ -1352,7 +1352,7 @@ class TestRankBM25(unittest.TestCase):
     def test_or_semantics_finds_partial_match(self):
         b = self._bundle()
         # "standup" is in no note; AND ranking finds nothing, BM25 still ranks the meeting.
-        self.assertEqual(search(b, "handoff standup dana", limit=5)[0], [])
+        self.assertEqual(search(b, "handoff standup dana", limit=5, rank="terms")[0], [])
         hits, _ = search(b, "handoff standup dana", limit=5, rank="bm25")
         self.assertEqual(hits[0]["path"], "/meetings/m1.md")
 
@@ -1744,9 +1744,9 @@ class TestRipgrepAccelerator(unittest.TestCase):
         (tmp / "features" / "other.md").write_text(
             "---\ntype: Feature\ntitle: Zebra crossing\n---\n\nplain\n", encoding="utf-8"
         )
-        scan, scan_engine = search_bundle(tmp, "zebra", use_rg=False, use_index=False)
-        accel, rg_engine = search_bundle(tmp, "zebra", use_rg=True, use_index=False)
-        indexed, idx_engine = search_bundle(tmp, "zebra", use_rg=False, use_index=True)
+        scan, scan_engine = search_bundle(tmp, "zebra", use_rg=False, use_index=False, rank="terms")
+        accel, rg_engine = search_bundle(tmp, "zebra", use_rg=True, use_index=False, rank="terms")
+        indexed, idx_engine = search_bundle(tmp, "zebra", use_rg=False, use_index=True, rank="terms")
         self.assertEqual((scan_engine, rg_engine, idx_engine), ("scan", "rg", "index"))
         self.assertEqual([h["path"] for h in scan], ["/features/other.md"])
         for hits in (accel, indexed):
@@ -1768,9 +1768,9 @@ class TestRipgrepAccelerator(unittest.TestCase):
         link = Path(tempfile.mkdtemp()) / "via-symlink"
         link.symlink_to(real, target_is_directory=True)
 
-        scan, scan_engine = search_bundle(link, "zebra", use_rg=False, use_index=False)
-        accel, rg_engine = search_bundle(link, "zebra", use_rg=True, use_index=False)
-        indexed, idx_engine = search_bundle(link, "zebra", use_rg=False, use_index=True)
+        scan, scan_engine = search_bundle(link, "zebra", use_rg=False, use_index=False, rank="terms")
+        accel, rg_engine = search_bundle(link, "zebra", use_rg=True, use_index=False, rank="terms")
+        indexed, idx_engine = search_bundle(link, "zebra", use_rg=False, use_index=True, rank="terms")
         self.assertEqual((scan_engine, rg_engine, idx_engine), ("scan", "rg", "index"))
         self.assertEqual([h["path"] for h in scan], ["/features/other.md"])
         for hits in (accel, indexed):
@@ -1778,8 +1778,8 @@ class TestRipgrepAccelerator(unittest.TestCase):
 
     def test_search_rg_matches_scan_ranking(self):
         bundle = ROOT / "sample-knowledge"
-        scan, scan_engine = search_bundle(bundle, "JWT", limit=10, use_rg=False, use_index=False)
-        accel, accel_engine = search_bundle(bundle, "JWT", limit=10, use_rg=True, use_index=False)
+        scan, scan_engine = search_bundle(bundle, "JWT", limit=10, use_rg=False, use_index=False, rank="terms")
+        accel, accel_engine = search_bundle(bundle, "JWT", limit=10, use_rg=True, use_index=False, rank="terms")
         self.assertGreaterEqual(len(scan), 1)
         self.assertEqual([h["path"] for h in scan], [h["path"] for h in accel])
         self.assertEqual([h["score"] for h in scan], [h["score"] for h in accel])
@@ -1943,10 +1943,10 @@ class TestSqliteIndex(unittest.TestCase):
     def test_search_index_matches_scan(self):
         scan, scan_engine = search_bundle(
             self.tmp, "JWT", use_index=False, use_rg=False
-        )
+        , rank="terms")
         idx, idx_engine = search_bundle(
             self.tmp, "JWT", use_index=True, use_rg=False
-        )
+        , rank="terms")
         self.assertEqual(idx_engine, "index")
         self.assertEqual(scan_engine, "scan")
         self.assertGreaterEqual(len(scan), 1)
@@ -2272,6 +2272,50 @@ links:
         for target in ("use-queue.md", "drop-cron.md", "kickoff.md", "checkout.md"):
             self.assertIn(target, text)
 
+
+
+class TestSearchWholeWordNoTrustScoring(unittest.TestCase):
+    """planning-board #406: BM25 by default, whole words, stop words dropped,
+    trust and lifecycle frontmatter never scored."""
+
+    def _bundle(self, trust: str) -> Path:
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        (tmp / "index.md").write_text("---\nokf_version: 0.1\ntitle: T\n---\n")
+        (tmp / "decisions").mkdir()
+        notes = {
+            "d1": ("Retry budget", "Keep the retry budget at three calls."),
+            "d2": ("Catalog sync", "Sync the catalog and dialog strings nightly."),
+            "d3": ("Retry policy", "Retry budget, retry budget, retry with backoff."),
+        }
+        for slug, (title, body) in notes.items():
+            (tmp / f"decisions/{slug}.md").write_text(
+                f"---\ntype: DecisionRecord\ntitle: {title}\n{trust}---\n# {title}\n{body}\n"
+            )
+        return tmp
+
+    def test_default_rank_is_bm25(self):
+        b = self._bundle("")
+        hits, engine = search(b, "what is the retry budget", limit=5)
+        self.assertEqual(engine, "scan")
+        self.assertEqual({h["path"] for h in hits}, {"/decisions/d1.md", "/decisions/d3.md"})
+
+    def test_trust_and_lifecycle_frontmatter_do_not_change_results(self):
+        old = self._bundle("status: accepted\nverified: false\ngenerated: true\n")
+        new = self._bundle("status: stable\ngenerated:\n  by: pkc/capture\n  at: 2026-12-08T00:00:00Z\n")
+        for q in ("what if the retry budget changes", "retry budget accepted"):
+            a, _ = search(old, q, limit=5, rank="bm25")
+            b, _ = search(new, q, limit=5, rank="bm25")
+            self.assertEqual([(h["path"], h["score"]) for h in a], [(h["path"], h["score"]) for h in b], q)
+
+    def test_whole_words_and_stop_words(self):
+        b = self._bundle("verified: false\n")
+        for rank in ("terms", "bm25"):
+            self.assertEqual(search(b, "log", limit=5, rank=rank)[0], [], rank)
+            self.assertEqual(search(b, "if the", limit=5, rank=rank)[0], [], rank)
+            self.assertEqual(search(b, "verified", limit=5, rank=rank)[0], [], rank)
+        hits, _ = search(b, "catalog", limit=5, rank="terms")
+        self.assertEqual([h["path"] for h in hits], ["/decisions/d2.md"])
 
 if __name__ == "__main__":
     sys.exit(main())
