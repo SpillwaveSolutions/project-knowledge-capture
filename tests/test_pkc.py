@@ -2333,5 +2333,54 @@ class TestSearchWholeWordNoTrustScoring(unittest.TestCase):
             self.assertEqual(proc.returncode, 1, (args, proc.stdout, proc.stderr))
             self.assertIn("bundle not found", proc.stderr)
 
+
+class TestReferenceTokens(unittest.TestCase):
+    """#406 IF-reference probe: a ticket reference (IF-123) is one token matched
+    whole in both ranks; its letter part is not dropped as the stop word "if"."""
+
+    PAGES = {
+        "if-ref": ("Payment retry rollout for IF-123", "IF-123 raises the payment gateway retry timeout from 5 to 15 seconds."),
+        "if-word": ("Gateway fallback rule", "Retry the payment gateway call if it times out, and stop if it fails three times."),
+        "if-substr": ("Notify verified users of config diff", "Notify verified users when the configuration diff is ready. Specify the identifier."),
+        "if-near-id": ("Refund export IF-1234", "IF-1234 adds a nightly refund export. It does not touch payment retries."),
+        "other-ref": ("Docs fix PR-123", "PR-123 fixes a typo in the README."),
+        "if-split": ("Batch row check", "Reject the batch if 123 rows or more fail validation."),
+    }
+
+    def setUp(self):
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, True)
+        self.b = self.tmp / "knowledge"
+        (self.b).mkdir()
+        (self.b / "index.md").write_text("---\ntype: Index\ntitle: Index\n---\n", encoding="utf-8")
+        for pid, (title, body) in self.PAGES.items():
+            f = self.b / "decisions" / f"{pid}.md"
+            f.parent.mkdir(parents=True, exist_ok=True)
+            f.write_text(f"---\ntype: Decision\ntitle: {title}\ndescription: {title}\n"
+                         f"verified:\n  by: human:test\n  at: 2026-12-08T00:00:00Z\n---\n\n{body}\n", encoding="utf-8")
+
+    def ids(self, q, rank):
+        hits, _ = search(self.b, q, limit=8, rank=rank, use_rg=False, use_index=False)
+        return [Path(h["path"]).stem for h in hits]
+
+    def test_reference_found_first_and_matched_whole(self):
+        for rank in ("bm25", "terms"):
+            qs = ["IF-123", "IF-123 payment retry timeout"]
+            if rank == "bm25":  # terms is AND-matched, so "change" must appear too
+                qs.append("What does IF-123 change?")
+            for q in qs:
+                got = self.ids(q, rank)
+                self.assertTrue(got and got[0] == "if-ref", (rank, q, got))
+            got = self.ids("IF-123", rank)
+            for bad in ("if-near-id", "other-ref", "if-split", "if-word", "if-substr"):
+                self.assertNotIn(bad, got, rank)
+
+    def test_plain_if_and_absent_reference_return_nothing(self):
+        for rank in ("bm25", "terms"):
+            self.assertEqual(self.ids("if", rank), [], rank)
+            self.assertEqual(self.ids("IF-999", rank), [], rank)
+        self.assertEqual(self.ids("what happens if the gateway times out", "bm25"),
+                         self.ids("what happens the gateway times out", "bm25"))
+
 if __name__ == "__main__":
     sys.exit(main())

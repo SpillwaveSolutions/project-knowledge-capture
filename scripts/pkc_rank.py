@@ -60,8 +60,16 @@ def stem(t: str) -> str:
     return t
 
 
+# A ticket-style reference (IF-123, PR-123, JIRA-42) is one token, matched whole.
+# Its letter part can be a stop word ("if"), so it is taken out before the word
+# split; otherwise IF-123 shrinks to "123" and PR-123 or "if 123 rows" match it.
+_REF = re.compile(r"(?<![A-Za-z0-9_.-])[A-Za-z][A-Za-z0-9]{0,15}-\d+(?![A-Za-z0-9_-])")
+
+
 def tokenize(text: str) -> list[str]:
-    return [stem(t) for t in re.findall(r"[a-z0-9]+", text.lower()) if t not in STOP and len(t) > 1]
+    refs = [m.group(0).lower() for m in _REF.finditer(text)]
+    rest = _REF.sub(" ", text).lower()
+    return refs + [stem(t) for t in re.findall(r"[a-z0-9]+", rest) if t not in STOP and len(t) > 1]
 
 
 class BM25:
