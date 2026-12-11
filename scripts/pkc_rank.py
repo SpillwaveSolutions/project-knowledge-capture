@@ -15,7 +15,7 @@ retrieval on a real private PKC brain (3,607 items) with 36 frozen questions
 and a blind LLM judge. Two things helped:
 
 1. BM25 over title + description + tags + key frontmatter fields + body, with
-   light suffix stemming and OR semantics. A question rarely repeats every
+   Porter2 stemming (``okf_stem.py``) and OR semantics. A question rarely repeats every
    word of the note that answers it, so AND matching drops the right note.
 2. A short, searched-only *keyword field* per note, built from what the PKC
    schemas already know: type (with aliases), people (attendees, deciders,
@@ -34,8 +34,13 @@ from __future__ import annotations
 
 import math
 import re
+import sys
 from collections import Counter
+from pathlib import Path
 from typing import Any, Iterable
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import okf_stem  # noqa: E402
 
 # English stop words (the common NLTK list plus question words).
 STOP = frozenset(
@@ -54,10 +59,9 @@ DEFAULT_KEYS_WEIGHT = 0.25
 
 
 def stem(t: str) -> str:
-    for suf in ("ing", "ies", "ed", "es", "s"):
-        if len(t) > len(suf) + 3 and t.endswith(suf):
-            return t[: -len(suf)] + ("y" if suf == "ies" else "")
-    return t
+    """Porter2 stem (``okf_stem``). Index and query both call this, so
+    "meeting"/"meetings" and "decide"/"decided" land on one token."""
+    return okf_stem.stem(t)
 
 
 # A ticket-style reference (IF-123, PR-123, JIRA-42) is one token, matched whole.
@@ -118,10 +122,12 @@ TYPE_ALIASES = {
     "codechange": "pr pull request change",
     "ticketlink": "ticket",
 }
+# Whole words only: "call" must not fire on "recall", "sync" on "async",
+# "demo" on "demonstrate", "review" on "preview".
 MEETING_KINDS = re.compile(
-    r"status|standup|stand-up|sync|touchbase|touch-base|walkthrough|walk-through|review|retro|"
+    r"(?<![a-z0-9])(?:status|standup|stand-up|sync|touchbase|touch-base|walkthrough|walk-through|review|retro|"
     r"retrospective|planning|handoff|hand-off|kickoff|kick-off|demo|one-on-one|1:1|interview|"
-    r"workshop|agenda|email|call|check-in"
+    r"workshop|agenda|email|call|check-in)s?(?![a-z0-9])"
 )
 STOPCAP = set(
     """The A An And Or But If When Where What Who Why How This That These Those It Its We Our

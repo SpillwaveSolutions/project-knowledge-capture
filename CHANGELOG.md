@@ -2,6 +2,35 @@
 
 ## Unreleased
 
+Stemming and keyword-field fix (stacked on the #406 search fix). What
+changes for you:
+
+- **Real stemming.** The old suffix chopper stripped "es" before "s" and
+  never restored a final "e", so "table"/"tables", "cookie"/"cookies",
+  "process"/"processes", "decide"/"decided" and "source"/"sources" were
+  different tokens (13 of 15 common pairs split). BM25 now uses Porter2
+  (Snowball English) from the new stdlib-only `scripts/okf_stem.py`, on both
+  the index and the query side.
+- **Keyword field on whole words.** The meeting-kind extractor matched
+  substrings, so "recall" and "callback" added "call", "async" added "sync",
+  "preview" added "review" and "demonstrate" added "demo". It now matches
+  whole words (plural allowed).
+
+### Methodology
+
+- `okf_stem.py` matches snowballstemmer 2.2.0 on all 42,646 words of
+  snowball-data's english/voc.txt. The same file (sha256 8ec784f0) ships in
+  SAC, PKC, RKC and DEKC.
+- Three new tests fail on the base branch and pass here. "if", "ie" and
+  "tif" still match nothing in notes that say "notify" and "diff", on both
+  rankers.
+- The sample-bundle CI smoke for "why JWT refresh cookies" now ranks the
+  "JWT vs session-cookie spike" experiment first (it says "cookie", which now
+  matches "cookies") and the JWT decision third. The smoke now checks the
+  decision is in the top 3.
+- Ranking changes, so this needs a retrieval-lab score (one lever, PKC read)
+  and a Tech Council review before merge.
+
 Search fix (planning-board #406). What changes for you:
 
 - **BM25 is the default.** `pkc_search.py` ranked with AND-matched substring
