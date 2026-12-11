@@ -1,5 +1,29 @@
 # Changelog
 
+## Unreleased
+
+Search fix (planning-board #406). What changes for you:
+
+- **BM25 is the default.** `pkc_search.py` ranked with AND-matched substring
+  counts unless you passed `--rank bm25`, so CLI and skill users got the old
+  search. BM25 with the keyword field is now the default; `--rank terms`
+  keeps the legacy match.
+- **Whole words only.** Both rankers match whole word tokens. "if" no longer
+  matches "verified", and "log" no longer matches "catalog".
+- **Stop words.** The common English stop words are dropped in both rankers.
+- **Trust and lifecycle frontmatter are not content.** `status`,
+  `truth_state`, `verified`, `generated` and `confidence` are no longer
+  scored. On the OKF v0.3 migration this frontmatter reordered 29 of 36
+  searches with no content change.
+
+### Methodology
+
+- New tests fail on 0.12.0 and pass here: BM25 is the default, the old and
+  new trust/lifecycle shapes give identical BM25 results and scores, and
+  substrings and stop words match nothing.
+- Earlier PKC tuning ran on the pre-fix ranker. It is being re-measured under
+  planning-board #406 before a release.
+
 ## 0.12.0 — 2026-12-08
 
 OKF v0.3 release. What changes for you:
