@@ -2381,6 +2381,69 @@ class TestReferenceTokens(unittest.TestCase):
             self.assertEqual(self.ids("IF-999", rank), [], rank)
         self.assertEqual(self.ids("what happens if the gateway times out", "bm25"),
                          self.ids("what happens the gateway times out", "bm25"))
+class TestStemmingAndWholeWords(unittest.TestCase):
+    """Porter2 stemming on index and query, whole words only, keyword field
+    extraction on word boundaries."""
+
+    FROZEN = {
+        "meeting": "meet", "meetings": "meet", "decided": "decid", "decides": "decid",
+        "tables": "tabl", "classes": "class", "processes": "process", "created": "creat",
+        "queries": "queri", "sources": "sourc", "used": "use", "running": "run",
+        "statuses": "status", "scheduled": "schedul", "notify": "notifi", "diff": "diff",
+    }
+    PAIRS = [("table", "tables"), ("pipeline", "pipelines"), ("class", "classes"),
+             ("process", "processes"), ("create", "created"), ("query", "queries"),
+             ("source", "sources"), ("decide", "decided"), ("meeting", "meetings"),
+             ("use", "used"), ("run", "running"), ("status", "statuses"), ("schedule", "scheduled")]
+
+    def test_frozen_porter2_stems(self):
+        import okf_stem
+        for word, want in self.FROZEN.items():
+            self.assertEqual(okf_stem.stem(word), want, word)
+
+    def test_inflections_share_one_token(self):
+        import pkc_rank
+        for a, b in self.PAIRS:
+            self.assertEqual(pkc_rank.tokenize(a), pkc_rank.tokenize(b), (a, b))
+        self.assertEqual(pkc_rank.tokenize("if it is a"), [])
+
+    def test_meeting_kinds_are_whole_words(self):
+        import pkc_rank
+        keys = pkc_rank.keyword_text(
+            {"title": "Recall async preview", "description": "demonstrate the callback"}, "", [], {})
+        for bad in ("call", "sync", "review", "demo"):
+            self.assertNotIn(bad, keys.split(), keys)
+        keys = pkc_rank.keyword_text({"title": "Weekly sync and design reviews"}, "", [], {})
+        self.assertIn("sync", keys.split())
+        self.assertIn("reviews", keys.split())
+
+    def _bundle(self) -> Path:
+        tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, tmp)
+        (tmp / "index.md").write_text("---\nokf_version: 0.1\ntitle: T\n---\n")
+        (tmp / "decisions").mkdir()
+        notes = {
+            "d1": ("Notifier", "We notify owners and diff the tables nightly."),
+            "d2": ("Gate", "Run the gate if the pipeline was created."),
+        }
+        for slug, (title, body) in notes.items():
+            (tmp / f"decisions/{slug}.md").write_text(
+                f"---\ntype: DecisionRecord\ntitle: {title}\n---\n# {title}\n{body}\n")
+        return tmp
+
+    def test_if_never_matches_notify_or_diff(self):
+        b = self._bundle()
+        for rank in ("terms", "bm25"):
+            for q in ("if", "ie", "tif"):
+                self.assertEqual(search_bundle(b, q, limit=5, rank=rank)[0], [], (rank, q))
+
+    def test_search_matches_inflected_forms(self):
+        b = self._bundle()
+        hits, _ = search_bundle(b, "table", limit=5, rank="bm25")
+        self.assertEqual([h["path"] for h in hits], ["/decisions/d1.md"])
+        hits, _ = search_bundle(b, "pipelines creation", limit=5, rank="bm25")
+        self.assertEqual([h["path"] for h in hits][:1], ["/decisions/d2.md"])
+
 
 if __name__ == "__main__":
     sys.exit(main())
