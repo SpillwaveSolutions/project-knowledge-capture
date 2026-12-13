@@ -371,8 +371,17 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
 
     bundle = resolve_knowledge_root(Path(args.repo).resolve(), args.bundle, strict=True)
-    if not (bundle.is_dir() and (bundle / "index.md").is_file()):
-        print(f"error: bundle not found: {bundle} (no index.md). Pass --bundle; "
+    # An explicit --bundle that is a folder is searched as given (as before
+    # #406: older brains may have no root index.md). Only the implicit root
+    # must be an initialized bundle, so search never answers from a folder
+    # the user did not name.
+    if args.bundle:
+        found = bundle.is_dir()
+    else:
+        found = bundle.is_dir() and (bundle / "index.md").is_file()
+    if not found:
+        hint = "" if args.bundle else " (no index.md). Pass --bundle"
+        print(f"error: bundle not found: {bundle}{hint}; "
               "search never falls back to another folder.", file=sys.stderr)
         return 1
 
