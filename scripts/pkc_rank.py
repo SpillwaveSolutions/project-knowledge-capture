@@ -252,9 +252,6 @@ def summary_text(fm: dict[str, Any], links: Iterable[dict[str, str]], titles: di
     return " | ".join(p for p in parts if p)
 
 
-COORD_POWER = 2
-
-
 def rank(
     notes: dict[str, dict[str, Any]],
     query: str,
@@ -269,20 +266,8 @@ def rank(
     main = BM25({p: tokenize(summary_text(n["fm"], n["links"], titles) + "\n" + n["body"]) for p, n in notes.items()})
     q = tokenize(query)
     scores = main.score(q)
-    keys = None
     if keys_weight > 0:
         keys = BM25({p: tokenize(keyword_text(n["fm"], n["body"], n["links"], titles)) for p, n in notes.items()})
         for p, v in keys.score(q).items():
             scores[p] = scores.get(p, 0.0) + keys_weight * v
-    # Coordination (#406 lab score, L2d): OR-semantics BM25 let a page holding
-    # one rare query word outrank the page holding all of them, which the old
-    # AND ranker found first. Each score is scaled by the share of the query's
-    # known words the page holds, squared (COORD_POWER), which keeps the old
-    # AND ranker's preference while still ranking partial matches (words
-    # absent from the bundle do not count).
-    known = [t for t in dict.fromkeys(q) if t in main.idf or (keys is not None and t in keys.idf)]
-    if len(known) > 1:
-        for p in scores:
-            held = set(main.tf.get(p, ())) | (set(keys.tf.get(p, ())) if keys is not None else set())
-            scores[p] *= (sum(1 for t in known if t in held) / len(known)) ** COORD_POWER
     return sorted(((p, s) for p, s in scores.items() if s > 0), key=lambda x: (-x[1], x[0]))
