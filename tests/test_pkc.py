@@ -2333,6 +2333,25 @@ class TestSearchWholeWordNoTrustScoring(unittest.TestCase):
             self.assertEqual(proc.returncode, 1, (args, proc.stdout, proc.stderr))
             self.assertIn("bundle not found", proc.stderr)
 
+    def test_explicit_bundle_without_root_index_is_searched(self):
+        """#406 lab score: an explicit --bundle folder with no root index.md
+        (older brains keep index.md only inside type folders) still searches,
+        as it did on main."""
+        import subprocess
+        script = Path(__file__).resolve().parents[1] / "scripts" / "pkc_search.py"
+        root = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, True)
+        (root / "decisions").mkdir()
+        (root / "decisions" / "index.md").write_text("---\ntitle: Decisions\n---\n")
+        (root / "decisions" / "jwt.md").write_text(
+            "---\ntype: Decision\ntitle: Use JWT tokens\n---\nWe chose JWT tokens.\n")
+        for rank in ("bm25", "terms"):
+            proc = subprocess.run([sys.executable, str(script), "jwt", "--bundle", str(root),
+                                   "--json", "--rank", rank, "--engine", "scan"],
+                                  capture_output=True, text=True)
+            self.assertEqual(proc.returncode, 0, (rank, proc.stderr))
+            self.assertIn("/decisions/jwt.md", proc.stdout, rank)
+
 
 class TestReferenceTokens(unittest.TestCase):
     """#406 IF-reference probe: a ticket reference (IF-123) is one token matched
