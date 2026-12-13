@@ -2353,6 +2353,31 @@ class TestSearchWholeWordNoTrustScoring(unittest.TestCase):
             self.assertIn("/decisions/jwt.md", proc.stdout, rank)
 
 
+class TestCoordination(unittest.TestCase):
+    """#406 lab score (L2d): the bm25 rank prefers a page that holds every
+    query word over one that holds a single rare word."""
+
+    def test_page_with_all_words_first(self):
+        import pkc_rank
+        notes = {
+            "/decisions/all.md": {"fm": {"type": "Decision", "title": "Payroll vendor"},
+                                  "body": "We picked the payroll vendor after the audit.", "links": []},
+            "/meetings/rare.md": {"fm": {"type": "Meeting", "title": "Standup"},
+                                  "body": "Zephyrine mentioned once.", "links": []},
+        }
+        for i in range(8):  # payroll and vendor are common (5 of 10 pages), zephyrine rare (1 of 10)
+            body = "payroll vendor audit" if i < 4 else "unrelated weekly notes"
+            notes[f"/notes/n{i}.md"] = {"fm": {"type": "Note", "title": f"Note {i}"}, "body": body, "links": []}
+        got = [p for p, _ in pkc_rank.rank(notes, "payroll vendor zephyrine decision", keys_weight=0)]
+        self.assertNotEqual(got[0], "/meetings/rare.md", got)
+
+    def test_single_word_query_unchanged(self):
+        import pkc_rank
+        notes = {"/a.md": {"fm": {"title": "A"}, "body": "ledger", "links": []},
+                 "/b.md": {"fm": {"title": "B"}, "body": "other", "links": []}}
+        self.assertEqual([p for p, _ in pkc_rank.rank(notes, "ledger")], ["/a.md"])
+
+
 class TestReferenceTokens(unittest.TestCase):
     """#406 IF-reference probe: a ticket reference (IF-123) is one token matched
     whole in both ranks; its letter part is not dropped as the stop word "if"."""
