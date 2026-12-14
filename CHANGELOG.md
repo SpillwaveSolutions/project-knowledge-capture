@@ -28,8 +28,6 @@ changes for you:
   "JWT vs session-cookie spike" experiment first (it says "cookie", which now
   matches "cookies") and the JWT decision third. The smoke now checks the
   decision is in the top 3.
-- Ranking changes, so this needs a retrieval-lab score (one lever, PKC read)
-  and a Tech Council review before merge.
 
 Search fix (planning-board #406). What changes for you:
 
@@ -44,12 +42,28 @@ Search fix (planning-board #406). What changes for you:
   `truth_state`, `verified`, `generated` and `confidence` are no longer
   scored. On the OKF v0.3 migration this frontmatter reordered 29 of 36
   searches with no content change.
+- **Ticket references stay whole.** BM25 dropped the stop word "if" inside
+  `IF-123`, so the query matched only `123` and `PR-123` could outrank the
+  page that names `IF-123`. A reference (letters, a hyphen, digits) is now
+  one token, matched whole. Stop words apply only to standalone words.
+- **A missing or wrong bundle is an error.** Search no longer falls through
+  to `sample-knowledge/` or `.okf/` when the configured root is missing or
+  has no root `index.md`, and a `--bundle` path that is not a folder is an
+  error too. It prints `bundle not found` and exits instead of answering
+  from another folder.
+- **An explicit `--bundle` folder needs no root `index.md`.** Passing
+  `--bundle` searches that folder as given, including older brains that keep
+  `index.md` only inside type folders. Only the implicit root must be an
+  initialized bundle.
 
 ### Methodology
 
 - New tests fail on 0.12.0 and pass here: BM25 is the default, the old and
   new trust/lifecycle shapes give identical BM25 results and scores, and
   substrings and stop words match nothing.
+- `IF-123` is one token on both rankers. A missing implicit root, or one
+  with no root `index.md`, is an error and does not fall back. An explicit
+  `--bundle` directory with no root `index.md` still searches.
 - Earlier PKC tuning ran on the pre-fix ranker. It is being re-measured under
   planning-board #406 before a release.
 
