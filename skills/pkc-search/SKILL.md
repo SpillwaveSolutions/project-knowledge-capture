@@ -1,6 +1,6 @@
 ---
 name: pkc-search
-description: Full-text search over the knowledge bundle (AND terms, type filters). Use when finding decisions, meetings, or features by keyword.
+description: Full-text search over the knowledge bundle (BM25 over whole words, type filters). Use when finding decisions, meetings, or features by keyword.
 ---
 
 # PKC Search
@@ -8,14 +8,19 @@ description: Full-text search over the knowledge bundle (AND terms, type filters
 ```bash
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" "JWT refresh" --repo .
 python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" JWT --type DecisionRecord,Feature --json
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" JWT --engine index
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" JWT --no-index --rg
-python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" JWT --engine scan
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" JWT --rank terms --engine index
+python3 "${CLAUDE_PLUGIN_ROOT}/scripts/pkc_search.py" JWT --rank terms --no-index --rg
 ```
 
-AND semantics across terms. Scores title > description > tags > body.
+Default `--rank bm25`: OR-semantics BM25 over every note (whole-bundle
+statistics), whole word tokens, English stop words dropped, plus the
+schema-derived keyword field. Only title, description, tags and content
+fields (date, attendees, owner...) are scored from frontmatter; trust and
+lifecycle keys (status, verified, generated) never are.
 
-Ladder: SQLite index → ripgrep → full scan. Ranking stays in Python, so
+`--rank terms` is the legacy AND match: whole words, stop words dropped,
+title > description > tags > body. Its ladder is SQLite index → ripgrep →
+full scan. Ranking stays in Python, so
 `--engine scan` and the index path return the same scores. `--engine fts`
 uses FTS5 MATCH (prefix tokens; not score-identical). Missing index or rg
 is not an error. See `/pkc-index` and `/pkc-setup`.
