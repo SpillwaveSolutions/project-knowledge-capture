@@ -11,7 +11,7 @@
     "doctor": "python3 scripts/pkc_doctor.py --bundle sample-knowledge",
     "search": "python3 scripts/pkc_search.py",
     "digest": "python3 scripts/pkc_digest.py --bundle sample-knowledge",
-    "typecheck": "python3 -m py_compile scripts/pkc_*.py scripts/brain_session.py",
+    "typecheck": "python3 -m py_compile scripts/pkc_*.py scripts/okf_stem.py scripts/brain_session.py",
     "ci": "bash tools/ci-local.sh"
   },
   "engines": {
