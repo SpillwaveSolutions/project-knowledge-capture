@@ -28,8 +28,9 @@ changes for you:
   "JWT vs session-cookie spike" experiment first (it says "cookie", which now
   matches "cookies") and the JWT decision third. The smoke now checks the
   decision is in the top 3.
-- Ranking changes, so this needs a retrieval-lab score (one lever, PKC read)
-  and a Tech Council review before merge.
+- Lab-scored under planning-board #406 (one lever, PKC read) and merged
+  2026-12-13 in PKC#100. A bm25 coordination factor tried in that loop
+  (`984ca60`) lost on the lab score and was reverted (`6db0b51`).
 
 Search fix (planning-board #406). What changes for you:
 
@@ -44,6 +45,18 @@ Search fix (planning-board #406). What changes for you:
   `truth_state`, `verified`, `generated` and `confidence` are no longer
   scored. On the OKF v0.3 migration this frontmatter reordered 29 of 36
   searches with no content change.
+- **Ticket references stay whole** (`b4b2cf8`). In BM25 the stop word "if"
+  was dropped inside IF-123, so only "123" matched and PR-123 outranked the
+  real page. A reference (letters, hyphen, digits) is now one token matched
+  whole; stop words apply only to standalone words. `--rank terms` already
+  kept IF-123 whole.
+- **A missing or wrong bundle is an error** (`99082a1`). Search used to fall
+  back to `sample-knowledge/` or `.okf/` when the configured root was
+  missing, so a typo returned answers from sample data. It now exits 1 with
+  "bundle not found"; the implicit root must contain `index.md`.
+- **An explicit `--bundle` is searched as given** (`78b5981`). A folder
+  passed with `--bundle` is searched even without a root `index.md` (lab
+  brains keep `index.md` only inside type folders).
 
 ### Methodology
 
