@@ -2,8 +2,44 @@
 
 ## Unreleased
 
-Stemming and keyword-field fix (stacked on the #406 search fix). What
-changes for you:
+## 0.13.0 — 2026-12-16
+
+Search release (planning-board #406). What changes for you:
+
+- Search ranks with BM25 by default and matches whole words only, so "if"
+  no longer hits "verified" and "log" no longer hits "catalog".
+- Plural and verb forms now match each other ("cookie" finds "cookies",
+  "decide" finds "decided") through Porter2 stemming.
+- Trust and lifecycle frontmatter no longer changes search order; only
+  content is scored.
+- Ticket references like IF-123 stay whole, and a missing or mistyped
+  bundle is an error instead of a silent fallback to sample data.
+- An explicit `--bundle` folder is searched as given, even without a root
+  `index.md`.
+
+### Methodology
+
+- Every merged search change was scored as its own lever in the retrieval
+  lab before merge (PKC track, plugin's own `pkc_search.py`, gold set of 36
+  frozen rows). Stage 1 is a $0 deterministic recall and rank check, main vs
+  PR, each arm run twice with `PYTHONHASHSEED=0`. Verdicts are ordered
+  INVALID > HARM > PASS > NEUTRAL > HOLD. No LLM judge was run, so model
+  spend was $0.
+- BM25 default plus whole words (PKC#99) and Porter2 plus the whole-word
+  keyword field (PKC#100) were scored as levers L2, L2c, L2t, L7 and L2d.
+  Final verdicts: L2, L7 and L2d NEUTRAL; L2c PASS; L2t crash check OK.
+- An earlier PKC#99 version scored INVALID because it refused bundles
+  without a root `index.md`. `78b5981` fixed that (explicit `--bundle` is
+  searched as given) before rescoring.
+- A bm25 coordination factor (`984ca60`) scored HARM (0 better, 7 worse) and
+  was reverted (`6db0b51`) before merge.
+- The scoring plan and every result set went through Tech Council review
+  (Grok, Codex and Claude Opus seats) over many rounds. The final round (9d)
+  passed at 75/100 with 0 blockers.
+- Porter2 `okf_stem.py` matches snowballstemmer 2.2.0 on the Snowball
+  English vocabulary (details below).
+
+### Details: stemming and keyword field (PKC#100)
 
 - **Real stemming.** The old suffix chopper stripped "es" before "s" and
   never restored a final "e", so "table"/"tables", "cookie"/"cookies",
@@ -16,7 +52,7 @@ changes for you:
   "preview" added "review" and "demonstrate" added "demo". It now matches
   whole words (plural allowed).
 
-### Methodology
+Tests and scoring:
 
 - `okf_stem.py` matches snowballstemmer 2.2.0 on all 42,646 words of
   snowball-data's english/voc.txt. The same file (sha256 8ec784f0) ships in
@@ -29,10 +65,9 @@ changes for you:
   matches "cookies") and the JWT decision third. The smoke now checks the
   decision is in the top 3.
 - Lab-scored under planning-board #406 (one lever, PKC read) and merged
-  2026-12-13 in PKC#100. A bm25 coordination factor tried in that loop
-  (`984ca60`) lost on the lab score and was reverted (`6db0b51`).
+  2026-12-13 in PKC#100.
 
-Search fix (planning-board #406). What changes for you:
+### Details: BM25 default and whole words (PKC#99)
 
 - **BM25 is the default.** `pkc_search.py` ranked with AND-matched substring
   counts unless you passed `--rank bm25`, so CLI and skill users got the old
@@ -58,13 +93,13 @@ Search fix (planning-board #406). What changes for you:
   passed with `--bundle` is searched even without a root `index.md` (lab
   brains keep `index.md` only inside type folders).
 
-### Methodology
+Tests and scoring:
 
 - New tests fail on 0.12.0 and pass here: BM25 is the default, the old and
   new trust/lifecycle shapes give identical BM25 results and scores, and
   substrings and stop words match nothing.
-- Earlier PKC tuning ran on the pre-fix ranker. It is being re-measured under
-  planning-board #406 before a release.
+- Earlier PKC tuning ran on the pre-fix ranker. It was re-measured under
+  planning-board #406 before this release (see Methodology above).
 
 ## 0.12.0 — 2026-12-08
 
